@@ -1,0 +1,165 @@
+# Skyline Homes – Society Manager
+
+Housing society management with built-in accounts, in one Next.js app on MySQL.
+
+- **Society:** first-time setup wizard (project, Kanal, plots, categories, features), plot grid, bookings (Application + Membership + Oath + Payment Plan in one form), manager approval, installment schedules, receipts (3 copies), collections and society reports.
+- **Accounts:** the same workflow as the old PHP app: CPV, CRV, BPV, BRV, JV → Pending Vouchers → Authenticate (Yes / Cancel) → Search & ReOpen with a reason → Reopened Vouchers, Deleted Logs, Error Logs, Charts of Accounts (Main → GL → GSL), Finance Reports.
+- **Accounts under your control:** each society screen shows a suggested accounting entry that voucher users can change. The voucher goes to Authenticate Vouchers. No account or entry is created automatically.
+- **Users & roles:** Super Admin, Manager, Sales officer, Cashier, Accountant, Viewer. Tick what each role can do.
+
+## 1. What you need
+
+- Node.js 20 or newer
+- MySQL 8 or MariaDB 10.4+
+
+## 2. Install
+
+This app uses **mysql2 with plain SQL**. There is no Prisma, so `npx prisma …` commands are not needed.
+
+```bash
+# 1. settings: copy the example, then put your MySQL user/password in DATABASE_URL
+copy .env.example .env        # Windows  (Mac/Linux: cp .env.example .env)
+#    XAMPP default (root, no password):  DATABASE_URL="mysql://root:@localhost:3306/skyline"
+
+# 2. install packages
+npm install
+
+# 3. create the database and all tables (MySQL must be running)
+npm run db:setup
+
+# 4. build and run
+npm run build
+npm start                     # http://localhost:3000
+```
+
+Instead of step 3 you can use phpMyAdmin: create a database `skyline`, then Import → `database/schema.sql`.
+
+Open the site. The first visit asks you to create the **Super Admin**, then runs the **setup wizard**.
+
+For development use `npm run dev`.
+
+### Running on a server
+- Keep it running with PM2: `npm i -g pm2 && pm2 start npm --name skyline -- start && pm2 save`.
+- Put it behind Nginx/Apache with HTTPS. Login cookies are `secure` in production, so the site must be on **https**. For a quick test over plain http only, set `INSECURE_COOKIE=1` in `.env`.
+- Back up the MySQL database daily (`mysqldump skyline > backup.sql`).
+
+## 3. How accounts work (same as the PHP app)
+
+| Voucher | Each item you add | Automatic second line |
+|---|---|---|
+| CPV – Cash Payment | Debit the account | Credit Cash in Hand |
+| CRV – Cash Receipt | Credit the account | Debit Cash in Hand |
+| BPV – Bank Payment | Debit the account | Credit the chosen bank |
+| BRV – Bank Receipt | Credit the account | Debit the chosen bank |
+| JV – Journal | Debit **or** Credit, as you choose | – |
+
+`A_T` status, same meaning as before: empty = Pending, `Forward` = waiting for authentication, `Yes` = authenticated, `Cancel` = sent back to the maker, `Trashed`, `Reopened`.
+Submitting needs at least 2 lines and Debit = Credit. Blocked submissions are written to **Error Logs**.
+Reports count **authenticated vouchers only**.
+
+Account codes used in the suggested entries (you can change any line):
+
+| Code | Account |
+|---|---|
+| 2001001 | Cash in Hand |
+| 2000000–2000999 | Banks (add each bank here; first one is 2000001) |
+| 3100000–3199999 | Customer files (create one GSL per file yourself) |
+| 3004000–3004999 | Commission payable (create one GSL per agent yourself) |
+| 5001001 / 5001002 | Plot sales – residential / commercial (used in suggestions) |
+| 5002001 / 5002002 / 5002004 | Registration / transfer fees, cancellation income (used in suggestions) |
+
+## 4. Accounting entries: you choose them
+
+Nothing is posted to Accounts behind your back, and no account is created automatically.
+
+- **Accounts:** create GLs and GSLs yourself in **Charts of Accounts**. Each file (person + plot) should have its own GSL so its ledger shows the full history. A GL **CUSTOMER FILES (ADVANCES) 3100000** is ready for this. The booking page has **Link or create account**.
+- **Entry box:** every society screen that moves money or changes a file has an **Accounting entry** box: approve sale, receive payment, pay commission, cancel, refund and transfer fee. It shows suggested Dr/Cr lines. Users with **Make vouchers** can change any account, amount or line. Others see the suggestion and can post it as it is or untick **Post entry now**.
+- **Voucher type:** set from the accounts used. A cash line makes a CRV/CPV, a bank line a BRV/BPV, anything else a JV. The voucher goes to **Authenticate Vouchers** (status Forward) and counts in reports only after it is authenticated, the same as manual vouchers.
+- **Posting later:** a record saved without an entry shows **Post entry**. Use it on receipts, refunds, commission payments, commission earned, sale and cancellation.
+
+Suggested entries (all editable):
+
+| Event | Suggested entry |
+|---|---|
+| Receipt: cash / bank | Dr Cash in Hand or Bank · Cr File account |
+| Receipt: **adjustment (JV)**, e.g. a car taken in down payment | Dr the account you pick (e.g. Vehicles received) · Cr File account |
+| Registration / transfer fee | Dr Cash or Bank · Cr File account |
+| Sale (optional, off by default) | Dr File account · Cr Plot Sales |
+| Commission earned (when the down payment is complete) | Dr Commission expense · Cr Agent's account |
+| Commission paid | Dr Agent's account · Cr Cash or Bank |
+| Cancel file | Dr File (deduction + fees) · Cr Cancellation Income / Registration Fees / Transfer Fees; reverses the sale entry and commission entries if they were posted |
+| Refund | Dr File account · Cr Cash or Bank |
+
+- **Transfer:** keeps the same file account; you can rename it to the new owner, and its history stays.
+- **Resale:** after a cancellation the plot is Available and is booked again as a new file.
+- **Possession:** Eligible (all paid, including the possession fee) → Letter issued → Handed over.
+- **Commission:** each booking can have a marketing company and a sales executive, each with a % of the net plot price. Commission payable is worked out from the records: earned − reversed − paid.
+
+**Upgrading an existing database:** run the migrations in `database/migrations/` in order, each once (`002_…`, then `003_…`). A fresh install from `schema.sql` already includes them.
+
+### Vouchers made directly in Accounts
+A CPV/CRV/BPV/BRV/JV made in Accounts that credits or debits a file account (e.g. 3100001 · SLH0001 · Plot 1 · ali) also updates that file's payment schedule **once it is authenticated**. A credit marks installments paid (oldest first), and a debit (money paid back) un-pays them (newest first). It shows in the file's Receipts list as "From Accounts". If the voucher is reopened, its effect is undone until it is authenticated again. While a voucher is waiting, the file shows it under "Made in Accounts, not counted yet".
+
+### Theme
+Project settings → **Theme**: choose a ready-made colour set or your own main and highlight colours (with a live preview), and upload a **logo** (sidebar, login page, receipts, vouchers and forms) and an **icon** (browser tab). PNG, JPG, WEBP or ICO; SVG is refused because it can carry scripts. Images are checked by their content, not their file name, and stored in the database.
+
+Commission paid by a CPV/BPV made directly in Accounts (Dr agent account / Cr cash or bank) counts as paid on the agent once authenticated, just like plot files.
+
+## 5. User access and the audit log
+
+**Access.** Each user has a role (Users & roles → Roles), and each role is a list of ticked permissions. To change one person without touching their role, open **Users & roles → Access & log** for that user. Every permission there can be set to:
+- **From role**: follows the role (the default)
+- **Allow**: this user gets it even if the role does not
+- **Deny**: this user loses it even if the role has it
+
+Permissions are fine-grained. For example, each voucher type (CPV, CRV, BPV, BRV, JV) is separate, and so are authenticate, reopen, trash, chart of accounts, finance reports, receiving vs viewing payments, cancel, refund, transfer, commission payment, settings and the audit log. The menu shows only what the person may use, and every page and action checks again on the server.
+
+**Audit log** (menu → Audit log, permission "View audit log"). The log records:
+- every sign-in, including failed attempts, with the IP address and browser
+- every action: who did it, when, what they entered (passwords are never stored), and whether it succeeded, failed (with the error), or was denied
+- every printed or viewed document (receipts, vouchers, forms)
+
+You can filter by date, user, action, result and text, and print the log or export it to Excel (CSV). Each user's access page also shows their last 25 activities.
+
+## Security
+
+- **Brute-force protection:** 5 wrong passwords for a username within 15 minutes lock that account for 15 minutes (the screen warns when 2 attempts are left). 20 failed sign-ins from one IP address within 15 minutes block that address for 15 minutes. Every wrong attempt is also slowed down, and an unknown username gets the same answer and timing as a wrong password. The Super Admin can **Unlock now** from Users & roles → Access & log.
+- **Sessions:** the login cookie is httpOnly, SameSite=Strict, and Secure on https; it lasts 8 hours. Changing or resetting a password, disabling a user, or **Sign out on all devices** ends that user's other sessions straight away.
+- **Clean input:** every submitted form is cleaned on the server before use. HTML tags, `javascript:` links and invisible control characters are removed, and lengths are limited (passwords are left as typed). React also escapes everything it displays, and Excel exports cannot run formulas hidden in data.
+- **Browser protection headers:** a Content-Security-Policy (only this site's scripts, no plugins, forms post only to this site), no framing (stops clickjacking), nosniff, a strict referrer policy and HSTS on https.
+- **Database:** every query uses parameters (no SQL injection). Passwords are stored as bcrypt hashes.
+- **AUTH_SECRET** must be a long random value; sign-in is refused while it is missing or still the example. `npm run db:setup` writes a strong one into `.env` for you.
+
+Server actions also only accept requests from this site's own pages (Next.js checks the Origin header), which protects against CSRF.
+
+### Upgrading an existing database
+Run the migrations you have not run yet, in order:
+```bash
+mysql -u root -p skyline < database/migrations/002_commission_cancel_transfer_possession.sql
+mysql -u root -p skyline < database/migrations/003_manual_posting.sql
+mysql -u root -p skyline < database/migrations/004_access_and_audit.sql
+mysql -u root -p skyline < database/migrations/005_security_departments.sql
+mysql -u root -p skyline < database/migrations/006_voucher_payments.sql
+mysql -u root -p skyline < database/migrations/007_theme_agent_vouchers.sql
+```
+A new install only needs `schema.sql`, which already includes them.
+
+## 6. Project layout
+
+```
+database/schema.sql          all tables + default roles, departments, chart of accounts
+src/lib/db.ts                MySQL connection (parameterised queries, transactions)
+src/lib/accounts.ts          voucher rules, balances
+src/lib/society.ts           booking approval, receiving payments
+src/lib/files.ts             commission, cancel & refund, transfer, possession
+src/lib/plan.ts              payment-plan maths (used by the form and the server)
+src/app/(app)/accounts/      CPV…JV, Pending, Authenticate, Search, Reopened, COA, Finance Reports, logs
+src/app/(app)/…              dashboard, plots, bookings, customers, collections, reports, users, settings
+src/app/print/…              Application, Membership, Oath, Payment Plan, Receipt, Voucher
+```
+
+## 7. Old dealership accounts
+
+The `fin_` tables keep the same names and code structure as the PHP app (`fin_mainaccounts`, `fin_gl`, `fin_gsl`, `fin_dept`, `fin_vch_mas`, `fin_vch_chld`). Skyline starts with fresh books. If you ever need to bring old vouchers across, they map column-for-column. One difference: old cash lines used code `2001000`; here Cash in Hand is `2001001`.
+#   s k y l i n e h o m e s a p p  
+ 
