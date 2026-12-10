@@ -38,7 +38,7 @@ async function requestInfo() {
   }
 }
 
-export async function audit(e: { user: SessionUser | null; username?: string | null; action: string; result: string; message?: string | null; details?: string | null; path?: string | null }) {
+export async function audit(e: { user: SessionUser | null; username?: string | null; action: string; result: string; message?: string | null; details?: string | null; path?: string | null; target?: string | null }) {
   try {
     const r = await requestInfo();
     let u = e.user;
@@ -49,9 +49,9 @@ export async function audit(e: { user: SessionUser | null; username?: string | n
     }
     e = { ...e, user: u };
     await exec(
-      'INSERT INTO audit_log (user_id, user_name, username, action, result, message, details, path, ip, user_agent) VALUES (?,?,?,?,?,?,?,?,?,?)',
+      'INSERT INTO audit_log (user_id, user_name, username, action, result, message, details, path, ip, user_agent, target) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
       [e.user?.id ?? null, e.user?.name ?? null, e.user?.username ?? e.username ?? null, e.action.slice(0, 80), e.result, (e.message || '').slice(0, 500) || null,
-        (e.details || '').slice(0, 4000) || null, (e.path ?? r.path)?.slice(0, 255) ?? null, r.ip, r.ua],
+        (e.details || '').slice(0, 4000) || null, (e.path ?? r.path)?.slice(0, 255) ?? null, r.ip, r.ua, e.target?.slice(0, 255) ?? null],
     );
   } catch {
     /* never block the user because logging failed */
@@ -113,7 +113,8 @@ export async function audited<A extends unknown[], R>(name: string, fn: (...args
       const ok = u.searchParams.get('ok');
       const denied = u.pathname === '/no-access';
       const user = before ?? (name === 'login' || name === 'createFirstAdmin' ? await getUser().catch(() => null) : null);
-      await audit({ user, username, action, result: denied ? 'DENIED' : failed ? 'FAILED' : 'OK', message: denied ? 'No permission' : failed || ok || `→ ${u.pathname}`, details });
+      u.searchParams.delete('ok'); u.searchParams.delete('err'); u.searchParams.delete('f');
+      await audit({ user, username, action, result: denied ? 'DENIED' : failed ? 'FAILED' : 'OK', message: denied ? 'No permission' : failed || ok || `→ ${u.pathname}`, details, target: u.pathname + (u.search || '') });
     } else {
       await audit({ user: before, username, action, result: 'ERROR', message: (e as Error)?.message || String(e), details });
     }

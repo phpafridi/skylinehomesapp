@@ -1,5 +1,6 @@
 import { Suspense } from 'react';
 import BrandMark from '@/components/BrandMark';
+import Bell from '@/components/Bell';
 import { UrlErrorFocus } from '@/components/ErrorFocus';
 import { redirect } from 'next/navigation';
 import { headers } from 'next/headers';
@@ -70,6 +71,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         { href: '/users', label: 'Users & roles', icon: 'user', show: can(user, 'users.manage') },
         { href: '/settings', label: 'Project settings', icon: 'gear', show: can(user, 'settings.manage') },
         { href: '/audit', label: 'Audit log', icon: 'list', show: can(user, 'audit.view') },
+        { href: '/notifications', label: 'Notifications', icon: 'bell', show: true },
       ],
     },
   ];
@@ -92,6 +94,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               <div className="text-xs text-white/60">Society Manager</div>
             )}
           </div>
+          <div className="ml-auto"><Bell /></div>
         </div>
         {can(user, 'customers.view') && (
           <form action="/customers" className="px-1 pb-2">

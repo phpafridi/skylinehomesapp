@@ -105,6 +105,15 @@ Project settings → **Theme**: choose a ready-made colour set or your own main 
 
 Commission paid by a CPV/BPV made directly in Accounts (Dr agent account / Cr cash or bank) counts as paid on the agent once authenticated, just like plot files.
 
+### Notification bell
+The bell next to the project name shows important activity by **other** users, with a red count of new items (checked every minute):
+- **Bookings** (users who can view customers): new, approved and rejected bookings, cancelled and transferred files, possession.
+- **Payments** (users who receive or view payments): payments received, refunds and commission paid, each with the amount, file and customer.
+- **Vouchers** (authenticators): vouchers waiting for authentication.
+- **Admins only** (Users & roles permission): deleted vouchers and deleted voucher lines (with what they contained), reopened vouchers, new users, access changes, and accounts locked after wrong passwords.
+
+Click an item to open the receipt, booking or log. **Mark all as read** clears the count, and **See all** opens the Notifications page (90 days, filter by type, print or Excel).
+
 ## 5. User access and the audit log
 
 **Access.** Each user has a role (Users & roles → Roles), and each role is a list of ticked permissions. To change one person without touching their role, open **Users & roles → Access & log** for that user. Every permission there can be set to:
@@ -141,6 +150,7 @@ mysql -u root -p skyline < database/migrations/004_access_and_audit.sql
 mysql -u root -p skyline < database/migrations/005_security_departments.sql
 mysql -u root -p skyline < database/migrations/006_voucher_payments.sql
 mysql -u root -p skyline < database/migrations/007_theme_agent_vouchers.sql
+mysql -u root -p skyline < database/migrations/008_notifications.sql
 ```
 A new install only needs `schema.sql`, which already includes them.
 
@@ -161,5 +171,3 @@ src/app/print/…              Application, Membership, Oath, Payment Plan, Rece
 ## 7. Old dealership accounts
 
 The `fin_` tables keep the same names and code structure as the PHP app (`fin_mainaccounts`, `fin_gl`, `fin_gsl`, `fin_dept`, `fin_vch_mas`, `fin_vch_chld`). Skyline starts with fresh books. If you ever need to bring old vouchers across, they map column-for-column. One difference: old cash lines used code `2001000`; here Cash in Hand is `2001001`.
-#   s k y l i n e h o m e s a p p  
- 

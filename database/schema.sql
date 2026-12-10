@@ -568,3 +568,10 @@ CREATE TABLE IF NOT EXISTS app_settings (
 ALTER TABLE commission_payments
   MODIFY mode ENUM('CASH','CHEQUE','PAY_ORDER','BANK_DRAFT','BANK_TRANSFER','ADJUSTMENT') NOT NULL,
   ADD COLUMN from_voucher TINYINT(1) NOT NULL DEFAULT 0;
+
+-- ───────── Included from migrations/008_notifications.sql ─────────
+
+-- when the user last opened their notifications (newer ones show as unread)
+ALTER TABLE users ADD COLUMN notif_seen_at DATETIME NULL;
+-- the page an action led to (e.g. the new booking or the printed receipt), so a notification can link to it
+ALTER TABLE audit_log ADD COLUMN target VARCHAR(255) NULL;
