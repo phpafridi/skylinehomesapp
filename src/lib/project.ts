@@ -1,7 +1,8 @@
 import 'server-only';
 import { cookies } from 'next/headers';
 import { cache } from 'react';
-import { exec, one, q } from './db';
+import { exec, nextCounter, one, q } from './db';
+import type { PoolConnection as Conn } from 'mysql2/promise';
 
 export type Project = {
   id: number;
@@ -15,6 +16,11 @@ export type Project = {
   possession_pct: number;
   application_text: string | null;
   oath_text: string | null;
+  land_cost: number;
+  marla_sqft: number;
+  kanal_marla: number;
+  land_area_value: number | null;
+  land_area_unit: 'KANAL' | 'MARLA' | 'ACRE' | 'SQFT';
 };
 
 export const PROJECT_COOKIE = 'skyline_project';
@@ -31,6 +37,36 @@ export const currentProject = cache(async (): Promise<Project | null> => {
 
 export async function allProjects() {
   return q<{ id: number; name: string }>('SELECT id, name FROM projects ORDER BY id');
+}
+
+/** Short block code for file numbers: "Block A" → A, "Commercial Avenue" → COM. */
+export function blockCode(name: string, phase = ''): string {
+  const m = /^block\s+(.+)$/i.exec(name.trim());
+  const raw = m ? m[1] : name.replace(/\s+/g, '').slice(0, 3) || phase;
+  return raw.replace(/[^A-Za-z0-9-]/g, '').toUpperCase().slice(0, 10) || 'X';
+}
+
+/** Prefix always ends with "/" so the block code sits in its own part: SLH/ + A + /0001. */
+export const normPrefix = (p: string) => (p.trim() ? (p.trim().endsWith('/') ? p.trim() : p.trim() + '/') : '');
+
+/** File number as it will look for a block (preview only). */
+export async function regPreviewFor(project: Pick<Project, 'id' | 'reg_prefix'>, blockId: number) {
+  const b = await one<{ code: string | null; name: string; phase: string }>('SELECT code, name, phase FROM blocks WHERE id = ?', [blockId]);
+  const code = b?.code || blockCode(b?.name || '', b?.phase);
+  const c = await one<{ value: number }>('SELECT value FROM counters WHERE `key` = ?', [`reg:${project.id}:${blockId}`]);
+  return `${normPrefix(project.reg_prefix)}${code}/${String((c?.value ?? 0) + 1).padStart(4, '0')}`;
+}
+
+/** Next free file number for a block (inside the booking's transaction). Each block counts on its own. */
+export async function nextRegNo(c: Conn, project: Pick<Project, 'id' | 'reg_prefix'>, blockId: number): Promise<string> {
+  const b = await one<{ code: string | null; name: string; phase: string }>('SELECT code, name, phase FROM blocks WHERE id = ?', [blockId], c);
+  const code = b?.code || blockCode(b?.name || '', b?.phase);
+  for (let i = 0; i < 10000; i++) {
+    const n = await nextCounter(`reg:${project.id}:${blockId}`, c);
+    const reg = `${normPrefix(project.reg_prefix)}${code}/${String(n).padStart(4, '0')}`;
+    if (!(await one('SELECT id FROM bookings WHERE reg_no = ?', [reg], c))) return reg; // skip numbers already used (older files)
+  }
+  throw new Error('Could not find a free file number');
 }
 
 export async function logActivity(userName: string, action: string, message: string) {

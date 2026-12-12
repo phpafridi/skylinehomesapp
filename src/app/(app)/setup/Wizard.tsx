@@ -1,4 +1,9 @@
 'use client';
+import LandUses from '@/components/LandUses';
+import { kanalMarlaText, type Measures } from '@/lib/units';
+
+// "Block A" → A, "Commercial Avenue" → COM (same rule as the server)
+const autoCode = (name: string, phase: string) => { const m = /^block\s+(.+)$/i.exec(name.trim()); return ((m ? m[1] : name.replace(/\s+/g, '').slice(0, 3)) || phase).replace(/[^A-Za-z0-9-]/g, '').toUpperCase().slice(0, 10) || 'X'; };
 import ErrorFocus from '@/components/ErrorFocus';
 import { useActionState, useMemo, useState } from 'react';
 import { createProject } from './actions';
@@ -9,14 +14,15 @@ const STEPS = [
   ['Project', 'Name & prefix'],
   ['Land & plots', 'Area, plots, blocks'],
   ['Categories', 'Plot sizes & prices'],
-  ['Types & features', 'Corner, boulevard…'],
+  ['Features & land', 'Corner, masjid, park…'],
 ] as const;
 
 export default function Wizard({ first }: { first: boolean }) {
   const [step, setStep] = useState(0);
   const [state, action, pending] = useActionState(createProject, { error: '' });
-  const [p, setP] = useState({ name: '', regPrefix: 'SLH/A/', city: '', address: '', phone: '', totalAreaKanal: '', totalPlots: '' });
-  const [blocks, setBlocks] = useState([{ phase: 'A', name: 'Block A' }]);
+  const [p, setP] = useState({ name: '', regPrefix: 'SLH/', city: '', address: '', phone: '', totalPlots: '' });
+  const [land, setLand] = useState<{ totalMarla: number; measures: Measures }>({ totalMarla: 0, measures: { marlaSqft: 225, kanalMarla: 20 } });
+  const [blocks, setBlocks] = useState([{ phase: 'A', name: 'Block A', code: '' }]);
   const [cats, setCats] = useState<Cat[]>([
     { name: '3 Marla', sizeMarla: '3', count: '', type: 'RESIDENTIAL', block: 0, basePrice: '', dev: '' },
     { name: '5 Marla', sizeMarla: '5', count: '', type: 'RESIDENTIAL', block: 0, basePrice: '', dev: '' },
@@ -30,13 +36,18 @@ export default function Wizard({ first }: { first: boolean }) {
   ]);
   const allocated = useMemo(() => cats.reduce((a, c) => a + (parseInt(c.count) || 0), 0), [cats]);
   const total = parseInt(p.totalPlots) || 0;
-  const payload = JSON.stringify({ ...p, blocks, categories: cats, features: feats });
+  // a category with plots needs a price; one with no plots and no price is simply skipped
+  const missingPrice = cats.find((c) => (parseInt(c.count) || 0) > 0 && !(Number(String(c.basePrice).replace(/,/g, '')) > 0));
+  const codeOf = (b: { name: string; phase: string; code: string }) => (b.code.trim() || autoCode(b.name, b.phase)).toUpperCase();
+  const prefix = p.regPrefix.trim() ? (p.regPrefix.trim().endsWith('/') ? p.regPrefix.trim() : p.regPrefix.trim() + '/') : '';
+  const plotsMarla = cats.reduce((a, c) => a + (parseInt(c.count) || 0) * (Number(c.sizeMarla) || 0), 0);
+  const payload = JSON.stringify({ ...p, totalAreaKanal: Math.round((land.totalMarla / land.measures.kanalMarla) * 100) / 100, blocks: blocks.map((b) => ({ ...b, code: codeOf(b) })), categories: cats, features: feats });
   const setCat = (i: number, k: keyof Cat, v: string | number) => setCats(cats.map((c, j) => (j === i ? { ...c, [k]: v } : c)));
 
   const stepOk = [
     p.name.trim().length > 1 && p.regPrefix.trim().length > 0,
-    Number(p.totalAreaKanal) > 0 && total > 0 && blocks.every((b) => b.phase.trim() && b.name.trim()),
-    cats.length > 0 && cats.every((c) => c.name.trim() && Number(c.sizeMarla) > 0),
+    land.totalMarla > 0 && total > 0 && blocks.every((b) => b.phase.trim() && b.name.trim()),
+    cats.length > 0 && cats.every((c) => c.name.trim() && Number(c.sizeMarla) > 0) && allocated === total && !missingPrice,
     feats.every((f) => f.name.trim()),
   ];
 
@@ -70,7 +81,7 @@ export default function Wizard({ first }: { first: boolean }) {
               <div><h2 className="text-xl font-bold">Project details</h2><p className="muted text-sm">The society or scheme you sell plots in.</p></div>
               <label className="label">Project name<input className="input" value={p.name} onChange={(e) => setP({ ...p, name: e.target.value })} placeholder="Skyline Homes" /></label>
               <div className="grid sm:grid-cols-2 gap-4">
-                <label className="label">Registration prefix<input className="input" value={p.regPrefix} onChange={(e) => setP({ ...p, regPrefix: e.target.value })} /></label>
+                <label className="label">Registration prefix<input className="input" value={p.regPrefix} onChange={(e) => setP({ ...p, regPrefix: e.target.value })} /><span className="text-xs font-normal muted">The block code is added: {prefix}A/0001 in Block A, {prefix}B/0001 in Block B</span></label>
                 <label className="label">City<input className="input" value={p.city} onChange={(e) => setP({ ...p, city: e.target.value })} placeholder="Peshawar" /></label>
               </div>
               <div className="grid sm:grid-cols-2 gap-4">
@@ -82,21 +93,20 @@ export default function Wizard({ first }: { first: boolean }) {
 
           {step === 1 && (
             <>
-              <div><h2 className="text-xl font-bold">Land &amp; plots</h2><p className="muted text-sm">1 Kanal = 20 Marla.</p></div>
-              <div className="grid sm:grid-cols-2 gap-4">
-                <label className="label">Total area (Kanal)<input className="input" inputMode="decimal" value={p.totalAreaKanal} onChange={(e) => setP({ ...p, totalAreaKanal: e.target.value })} placeholder="500" /></label>
-                <label className="label">Total plots<input className="input" inputMode="numeric" value={p.totalPlots} onChange={(e) => setP({ ...p, totalPlots: e.target.value })} placeholder="200" /></label>
-              </div>
+              <div><h2 className="text-xl font-bold">Land &amp; plots</h2><p className="muted text-sm">Your blocks, how many plots, and the land with your own measures.</p></div>
+              <label className="label max-w-xs">Total plots<input className="input" inputMode="numeric" value={p.totalPlots} onChange={(e) => setP({ ...p, totalPlots: e.target.value })} placeholder="200" /></label>
               <div className="flex flex-col gap-2">
                 <span className="text-[13px] font-semibold text-[#344054]">Phases &amp; blocks</span>
                 {blocks.map((b, i) => (
                   <div key={i} className="flex gap-2">
                     <input className="input max-w-[120px]" aria-label="Phase" value={b.phase} onChange={(e) => setBlocks(blocks.map((x, j) => (j === i ? { ...x, phase: e.target.value } : x)))} placeholder="Phase" />
                     <input className="input" aria-label="Block name" value={b.name} onChange={(e) => setBlocks(blocks.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} placeholder="Block name" />
+                    <input className="input max-w-[90px] uppercase" aria-label="Block code" value={b.code} onChange={(e) => setBlocks(blocks.map((x, j) => (j === i ? { ...x, code: e.target.value } : x)))} placeholder={autoCode(b.name, b.phase)} title={`File numbers: ${prefix}${codeOf(b)}/0001`} />
                     {blocks.length > 1 && <button type="button" className="btn btn-danger" onClick={() => { setBlocks(blocks.filter((_, j) => j !== i)); setCats(cats.map((c) => ({ ...c, block: c.block === i ? 0 : c.block > i ? c.block - 1 : c.block }))); }} aria-label="Remove block">×</button>}
                   </div>
                 ))}
-                <button type="button" className="btn btn-sm self-start border-dashed" onClick={() => setBlocks([...blocks, { phase: blocks[blocks.length - 1]?.phase || 'A', name: '' }])}>+ Add block</button>
+                <button type="button" className="btn btn-sm self-start border-dashed" onClick={() => setBlocks([...blocks, { phase: blocks[blocks.length - 1]?.phase || 'A', name: '', code: '' }])}>+ Add block</button>
+                <span className="text-xs muted">Code (3rd box) goes in the file number: {blocks.map((b) => `${prefix}${codeOf(b)}/0001`).join(', ')}</span>
               </div>
             </>
           )}
@@ -125,8 +135,15 @@ export default function Wizard({ first }: { first: boolean }) {
               </div>
               <div className="flex flex-wrap justify-between items-center gap-3">
                 <button type="button" className="btn btn-sm border-dashed" onClick={() => setCats([...cats, { name: '', sizeMarla: '', count: '', type: 'RESIDENTIAL', block: 0, basePrice: '', dev: '' }])}>+ Add category</button>
-                <span className={`badge ${allocated === total ? 'b-green' : 'b-amber'} text-[13px]`}>Allocated {allocated} of {total} plots</span>
+                <span className={`badge ${allocated === total ? 'b-green' : 'b-red'} text-[13px]`}>Plots in categories: {allocated} of {total}</span>
               </div>
+              {allocated !== total && (
+                <p className="text-sm font-semibold text-[#B42318]">
+                  {allocated < total ? `Add ${total - allocated} more plots to the categories` : `Remove ${allocated - total} plots from the categories`}, or change Total plots in step 2 to {allocated}. Every plot must be in a category.
+                </p>
+              )}
+              {missingPrice && <p className="text-sm font-semibold text-[#B42318]">Enter the plot price for {missingPrice.name || 'the new category'}.</p>}
+              <p className="text-xs muted">A category with no plots and no price is skipped. You can add plots and categories later in Plots and Project settings.</p>
             </>
           )}
 
@@ -144,9 +161,18 @@ export default function Wizard({ first }: { first: boolean }) {
                 ))}
                 <button type="button" className="btn btn-sm self-start border-dashed" onClick={() => setFeats([...feats, { name: '', pct: '0' }])}>+ Add feature</button>
               </div>
+            </>
+          )}
+          {step === 1 && <div className="border-t border-[#EAECF0] pt-4"><h3 className="font-bold">Land and measures</h3><p className="muted text-sm">Set how big a Marla is here; Kanal, Marla, Acre and Sq ft are then worked out correctly everywhere.</p></div>}
+          {step === 3 && <div className="border-t border-[#EAECF0] pt-4"><h3 className="font-bold">Land use <span className="font-normal muted text-sm">(optional)</span></h3><p className="muted text-sm">Masjid, park, roads, wastage … in any unit. Land cost was entered in step 2.</p></div>}
+          {/* one land form for the whole wizard: measures on step 2, land use on step 4 (always sent with the form) */}
+          <LandUses initial={{ marlaSqft: 225, kanalMarla: 20, landValue: '', landUnit: 'KANAL', landCost: '', uses: [] }}
+            plotsMarla={plotsMarla} plotCount={allocated} show={step === 1 ? 'measures' : step === 3 ? 'uses' : 'none'} onChange={setLand} />
+          {step === 3 && (
+            <>
               <div className="rounded-xl bg-[#F6F7F9] p-4 text-sm flex flex-col gap-1">
                 <b>Summary</b>
-                <span>{p.name || '—'} · {p.totalAreaKanal || 0} Kanal · {blocks.length} block(s)</span>
+                <span>{p.name || '—'} · {kanalMarlaText(land.totalMarla, land.measures)} · 1 Marla = {land.measures.marlaSqft} sq ft · {blocks.length} block(s) · first file {prefix}{blocks[0] ? codeOf(blocks[0]) : ''}/0001</span>
                 {cats.map((c, i) => <span key={i}>{c.count || 0} × {c.name} ({c.type === 'COMMERCIAL' ? 'Commercial' : 'Residential'}) at {money(c.basePrice)} + {money(c.dev)} development</span>)}
                 {allocated !== total && <span className="text-[#B42318] font-semibold">Note: categories add up to {allocated} plots but total is {total}.</span>}
               </div>

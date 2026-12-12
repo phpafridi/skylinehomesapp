@@ -3,10 +3,10 @@ import { audited } from '@/lib/audit';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
 import { can, requireUser } from '@/lib/auth';
-import { exec, nextCounter, one, tx } from '@/lib/db';
+import { exec, one, tx } from '@/lib/db';
 import { buildPlan } from '@/lib/plan';
 import { approveBooking, insertPlan, receivePayment, rejectBooking } from '@/lib/society';
-import { currentProject } from '@/lib/project';
+import { currentProject, nextRegNo } from '@/lib/project';
 import { readEntry } from '@/lib/entries';
 import { fileInfo, suggestReceipt, suggestSale } from '@/lib/suggest-server';
 import { receiptLabel } from '@/lib/suggest';
@@ -53,6 +53,9 @@ const Booking = z.object({
   companyPct: z.coerce.number().min(0).max(50).default(0),
   executiveId: z.coerce.number().int().optional().nullable(),
   executivePct: z.coerce.number().min(0).max(50).default(0),
+  plotPrice: z.coerce.number().min(0).optional().nullable(), // changed price (needs "Change plot price" permission)
+  devCharges: z.coerce.number().min(0).optional().nullable(),
+  reservationId: z.coerce.number().int().optional().nullable(),
 });
 
 const fmtCnic = (s: string) => {
@@ -77,14 +80,28 @@ async function createBooking__run(_: unknown, fd: FormData): Promise<{ error: st
   let result: { id: number; regNo: string };
   try {
     result = await tx(async (c) => {
-      const plot = await one<{ id: number; status: string; project_id: number; feature_id: number | null; base_price: number; development_charges: number }>(
-        `SELECT p.id, p.status, p.project_id, p.feature_id, pc.base_price, pc.development_charges
+      const plot = await one<{ id: number; status: string; project_id: number; feature_id: number | null; base_price: number; development_charges: number; block_id: number }>(
+        `SELECT p.id, p.status, p.project_id, p.feature_id, p.block_id, pc.base_price, pc.development_charges
            FROM plots p JOIN plot_categories pc ON pc.id = p.category_id WHERE p.id = ? FOR UPDATE`,
         [d.plotId],
         c,
       );
       if (!plot || plot.project_id !== project.id) throw new Error('Plot not found');
       if (plot.status !== 'AVAILABLE') throw new Error('This plot is no longer available. Pick another plot.');
+      // a reserved plot can only be booked for the person it is reserved for (or after the reservation ends)
+      const res = await one<{ id: number; name: string; cnic: string | null; until: string }>(
+        "SELECT id, name, cnic, DATE_FORMAT(reserved_until, '%d %b %Y') AS until FROM plot_reservations WHERE plot_id = ? AND status = 'ACTIVE' AND reserved_until >= CURDATE() ORDER BY id DESC LIMIT 1 FOR UPDATE",
+        [plot.id], c);
+      if (res) {
+        const sameCnic = res.cnic && res.cnic.replace(/\D/g, '') === d.customer.cnic.replace(/\D/g, '');
+        if (!(d.reservationId === res.id || sameCnic)) throw new Error(`This plot is reserved for ${res.name} until ${res.until}. Book it for them, or cancel the reservation first.`);
+      }
+      // price: the category's list price unless someone allowed to change it entered another
+      const listPrice = Number(plot.base_price);
+      const listDev = Number(plot.development_charges);
+      const price = d.plotPrice != null && d.plotPrice > 0 ? d.plotPrice : listPrice;
+      const dev = d.devCharges != null ? d.devCharges : listDev;
+      if ((Math.abs(price - listPrice) > 0.009 || Math.abs(dev - listDev) > 0.009) && !can(user, 'bookings.price')) throw new Error('Your role cannot change the plot price. Ask a manager.');
       const featureId = d.featureId || plot.feature_id || null;
       let featurePct = 0;
       if (featureId) {
@@ -93,7 +110,7 @@ async function createBooking__run(_: unknown, fd: FormData): Promise<{ error: st
         featurePct = Number(f.charge_pct);
       }
       const plan = buildPlan({
-        plotPrice: Number(plot.base_price), featurePct, discount: d.discount, developmentCharges: Number(plot.development_charges),
+        plotPrice: price, featurePct, discount: d.discount, developmentCharges: dev,
         startDate: start, months: d.months, downPayment: d.downPayment, halfYearly: d.halfYearly, possessionFee: d.possessionFee, installmentOverride: d.installmentOverride || null,
       });
       if (plan.error) throw new Error(plan.error);
@@ -110,20 +127,22 @@ async function createBooking__run(_: unknown, fd: FormData): Promise<{ error: st
       } else {
         customerId = (await exec(`INSERT INTO customers (name, father_name, gender, age, phone1, phone2, address, address2, kin_name, kin_father, kin_cnic, kin_relation, kin_phone, cnic) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, [...vals, cnic], c)).insertId;
       }
-      const no = await nextCounter('reg:' + project.id, c);
-      const regNo = project.reg_prefix + String(no).padStart(4, '0');
+      const regNo = await nextRegNo(c, project, plot.block_id);
       const installment = plan.rows.find((r) => r.kind === 'INSTALLMENT')?.amount ?? 0;
       const { insertId } = await exec(
         `INSERT INTO bookings (reg_no, project_id, plot_id, customer_id, plot_price, feature_charge, discount, development_charges, total_price, registration_fee,
            duration_months, start_date, down_payment, installment_amount, half_yearly_amount, possession_fee, notes, created_by_name, company_id, company_pct, executive_id, executive_pct)
          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-        [regNo, project.id, plot.id, customerId, plot.base_price, plan.featureCharge, d.discount, plot.development_charges, plan.total, d.registrationFee,
+        [regNo, project.id, plot.id, customerId, price, plan.featureCharge, d.discount, dev, plan.total, d.registrationFee,
           d.months, start, d.downPayment, installment, d.halfYearly, d.possessionFee, d.notes || null, user.name,
           d.companyId || null, d.companyId ? d.companyPct : 0, d.executiveId || null, d.executiveId ? d.executivePct : 0],
         c,
       );
       await insertPlan(c, insertId, plan.rows);
       await exec("UPDATE plots SET status = 'BOOKED', feature_id = ? WHERE id = ?", [featureId, plot.id], c);
+      if (res) await exec("UPDATE plot_reservations SET status = 'BOOKED', booking_id = ?, closed_at = NOW(), closed_by_name = ? WHERE id = ?", [insertId, user.name, res.id], c);
+      const changed = Math.abs(price - listPrice) > 0.009 || Math.abs(dev - listDev) > 0.009;
+      if (changed) await exec('INSERT INTO activity_log (user_name, action, message) VALUES (?,?,?)', [user.name, 'Price changed', `${regNo} · plot price Rs ${listPrice.toLocaleString('en-US')} → ${price.toLocaleString('en-US')}${Math.abs(dev - listDev) > 0.009 ? `, development Rs ${listDev.toLocaleString('en-US')} → ${dev.toLocaleString('en-US')}` : ''}`], c);
       await exec('INSERT INTO activity_log (user_name, action, message) VALUES (?,?,?)', [user.name, 'Booking created', `${regNo} · ${cu.name}`], c);
       return { id: insertId, regNo };
     });

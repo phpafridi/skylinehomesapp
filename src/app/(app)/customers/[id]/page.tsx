@@ -1,13 +1,15 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { requireUser } from '@/lib/auth';
+import { can, requireUser } from '@/lib/auth';
+import { updateCustomer } from '../actions';
 import { one, q } from '@/lib/db';
 import { fdate, money } from '@/lib/format';
 import { instStatus } from '@/lib/society';
-import { Badge, PageHeader } from '@/components/ui';
+import { Badge, Msg, PageHeader } from '@/components/ui';
 
-export default async function CustomerFile({ params }: { params: Promise<{ id: string }> }) {
-  await requireUser('customers.view');
+export default async function CustomerFile({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ edit?: string; err?: string; ok?: string }> }) {
+  const user = await requireUser('customers.view');
+  const sp = await searchParams;
   const id = Number((await params).id);
   const c = await one<Record<string, string | number | null>>('SELECT * FROM customers WHERE id = ?', [id]);
   if (!c) notFound();
@@ -28,6 +30,33 @@ export default async function CustomerFile({ params }: { params: Promise<{ id: s
     <>
       <PageHeader title={String(c.name)} sub={`CNIC ${c.cnic}`} back={{ href: '/customers', label: 'Customers' }}>
       </PageHeader>
+      <Msg sp={sp} />
+      {can(user, 'customers.edit') && (
+        <details className="card-pad" open={!!sp.edit}>
+          <summary className="cursor-pointer font-semibold">Edit customer details</summary>
+          <form action={updateCustomer} className="flex flex-col gap-4 mt-4">
+            <input type="hidden" name="id" value={id} />
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              <label className="label">Name *<input name="name" className="input" defaultValue={String(c.name ?? '')} required /></label>
+              <label className="label">Father / husband name<input name="father_name" className="input" defaultValue={String(c.father_name ?? '')} /></label>
+              <label className="label">CNIC *<input name="cnic" className="input" defaultValue={String(c.cnic ?? '')} required /></label>
+              <label className="label">Gender<select name="gender" className="input" defaultValue={String(c.gender ?? 'Male')}><option>Male</option><option>Female</option></select></label>
+              <label className="label">Age<input name="age" className="input" inputMode="numeric" defaultValue={c.age ? String(c.age) : ''} /></label>
+              <label className="label">Contact 1 *<input name="phone1" className="input" defaultValue={String(c.phone1 ?? '')} required /></label>
+              <label className="label">Contact 2<input name="phone2" className="input" defaultValue={String(c.phone2 ?? '')} /></label>
+              <label className="label">Address *<input name="address" className="input" defaultValue={String(c.address ?? '')} required /></label>
+              <label className="label">Address 2<input name="address2" className="input" defaultValue={String(c.address2 ?? '')} /></label>
+              <label className="label">Next of kin<input name="kin_name" className="input" defaultValue={String(c.kin_name ?? '')} /></label>
+              <label className="label">Kin father name<input name="kin_father" className="input" defaultValue={String(c.kin_father ?? '')} /></label>
+              <label className="label">Kin relation<input name="kin_relation" className="input" defaultValue={String(c.kin_relation ?? '')} /></label>
+              <label className="label">Kin CNIC<input name="kin_cnic" className="input" defaultValue={String(c.kin_cnic ?? '')} /></label>
+              <label className="label">Kin contact<input name="kin_phone" className="input" defaultValue={String(c.kin_phone ?? '')} /></label>
+            </div>
+            <label className="flex gap-2 items-center text-sm"><input type="checkbox" name="rename_accounts" defaultChecked className="w-4 h-4 accent-brand" />If the name changes, rename this customer’s file accounts too (their history stays)</label>
+            <button className="btn btn-primary self-start">Save customer</button>
+          </form>
+        </details>
+      )}
       <section className="card-pad grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
         {field('Father / husband', c.father_name)}{field('Gender / age', [c.gender, c.age].filter(Boolean).join(' · '))}{field('Contact 1', c.phone1)}{field('Contact 2', c.phone2)}
         {field('Address', c.address)}{field('Address 2', c.address2)}{field('Next of kin', [c.kin_name, c.kin_relation].filter(Boolean).join(' · '))}{field('Kin CNIC / contact', [c.kin_cnic, c.kin_phone].filter(Boolean).join(' · '))}

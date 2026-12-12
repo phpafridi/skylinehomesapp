@@ -55,6 +55,12 @@ export function todayIso(): string {
   return d.toISOString().slice(0, 10);
 }
 
+/** add days to an ISO date */
+export function addDays(iso: string, days: number): string {
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+}
+
 /** add months to an ISO date, clamping the day (31 Jan + 1 month → 28/29 Feb) */
 export function addMonths(iso: string, months: number): string {
   const [y, m, d] = iso.split('-').map(Number);

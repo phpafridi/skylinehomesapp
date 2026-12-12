@@ -1,20 +1,21 @@
 'use client';
 import ErrorFocus from '@/components/ErrorFocus';
 import { useActionState, useMemo, useState } from 'react';
-import { buildPlan } from '@/lib/plan';
+import { amountUnit, buildPlan, roundTo } from '@/lib/plan';
 import { fdate, money, todayIso } from '@/lib/format';
 import { createBooking } from '../actions';
 
-export type PlotOpt = { id: number; plot_no: string; street: string | null; type: string; block: string; phase: string; block_id: number; cat: string; category_id: number; size_marla: number; base_price: number; dev: number; feature_id: number | null };
+export type PlotOpt = { id: number; plot_no: string; street: string | null; type: string; block: string; phase: string; block_id: number; cat: string; category_id: number; size_marla: number; base_price: number; dev: number; feature_id: number | null; res_id: number | null; res_name: string | null; res_until: string | null };
 export type FeatOpt = { id: number; name: string; charge_pct: number };
 export type AgentOpt = { id: number; type: string; name: string; default_pct: number };
 type Cust = { name: string; fatherName: string; cnic: string; gender: string; age: string; phone1: string; phone2: string; address: string; address2: string; kinName: string; kinFather: string; kinCnic: string; kinRelation: string; kinPhone: string };
 
-export default function BookingForm({ plots, features, agents, canDiscount, possessionPct, preselect, regPreview }: {
-  plots: PlotOpt[]; features: FeatOpt[]; agents: AgentOpt[]; canDiscount: boolean; possessionPct: number; preselect: number | null; regPreview: string;
+export default function BookingForm({ plots, features, agents, canDiscount, possessionPct, preselect, regPreviews, canPrice, reservation }: {
+  plots: PlotOpt[]; features: FeatOpt[]; agents: AgentOpt[]; canDiscount: boolean; possessionPct: number; preselect: number | null; regPreviews: Record<number, string>;
+  canPrice: boolean; reservation: { id: number; name: string; cnic: string; phone: string } | null;
 }) {
   const [state, action, pending] = useActionState(createBooking, { error: '' });
-  const [c, setC] = useState<Cust>({ name: '', fatherName: '', cnic: '', gender: 'Male', age: '', phone1: '', phone2: '', address: '', address2: '', kinName: '', kinFather: '', kinCnic: '', kinRelation: 'Brother', kinPhone: '' });
+  const [c, setC] = useState<Cust>({ name: reservation?.name || '', fatherName: '', cnic: reservation?.cnic || '', gender: 'Male', age: '', phone1: reservation?.phone || '', phone2: '', address: '', address2: '', kinName: '', kinFather: '', kinCnic: '', kinRelation: 'Brother', kinPhone: '' });
   const first = plots.find((p) => p.id === preselect) || null;
   const [blockId, setBlockId] = useState<number>(first?.block_id ?? plots[0]?.block_id ?? 0);
   const [catId, setCatId] = useState<number>(first?.category_id ?? 0);
@@ -45,12 +46,21 @@ export default function BookingForm({ plots, features, agents, canDiscount, poss
   const feat = features.find((f) => f.id === featureId);
   const num = (s: string) => parseFloat(s.replace(/,/g, '')) || 0;
 
-  const base = plot ? Number(plot.base_price) : 0;
-  const devc = plot ? Number(plot.dev) : 0;
+  // the price can be changed for this booking (with permission); empty = list price
+  const [priceEdit, setPriceEdit] = useState<string | null>(null); // null = list price
+  const [devEdit, setDevEdit] = useState<string | null>(null);
+  const listBase = plot ? Number(plot.base_price) : 0;
+  const listDev = plot ? Number(plot.dev) : 0;
+  const base = canPrice && priceEdit !== null ? num(priceEdit) : listBase;
+  const devc = canPrice && devEdit !== null ? num(devEdit) : listDev;
+  const priceChanged = Math.abs(base - listBase) > 0.009 || Math.abs(devc - listDev) > 0.009;
   const pct = feat ? Number(feat.charge_pct) : 0;
   const totalPre = base + (base * pct) / 100 - num(discount) + devc;
-  const dpAmount = dpPct !== null ? Math.round((totalPre * dpPct) / 100 / 1000) * 1000 : num(dp);
-  const possAmount = possTouched ? num(poss) : Math.round((totalPre * possessionPct) / 100 / 1000) * 1000;
+  const unit = amountUnit(totalPre);
+  const dpAmount = dpPct !== null ? roundTo((totalPre * dpPct) / 100, unit) : num(dp);
+  const possAmount = possTouched ? num(poss) : roundTo((totalPre * possessionPct) / 100, unit);
+  const dpShare = totalPre > 0 ? Math.round((dpAmount / totalPre) * 1000) / 10 : 0;
+  const possShare = totalPre > 0 ? Math.round((possAmount / totalPre) * 1000) / 10 : 0;
   const plan = plot
     ? buildPlan({ plotPrice: base, featurePct: pct, discount: num(discount), developmentCharges: devc, startDate: start, months: parseInt(months) || 0, downPayment: dpAmount, halfYearly: num(half), possessionFee: possAmount, installmentOverride: num(instOverride) || null })
     : null;
@@ -58,6 +68,7 @@ export default function BookingForm({ plots, features, agents, canDiscount, poss
   const payload = JSON.stringify({
     customer: c, plotId, featureId, discount: num(discount), registrationFee: num(regFee), startDate: start, months: parseInt(months) || 0,
     downPayment: dpAmount, halfYearly: num(half), possessionFee: possAmount, installmentOverride: num(instOverride) || null, notes,
+    plotPrice: priceChanged ? base : null, devCharges: priceChanged ? devc : null, reservationId: reservation?.id ?? null,
     companyId: companyId || null, companyPct: companyId ? num(companyPct) : 0, executiveId: execId || null, executivePct: execId ? num(execPct) : 0,
   });
   const set = (k: keyof Cust) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setC({ ...c, [k]: e.target.value });
@@ -97,12 +108,12 @@ export default function BookingForm({ plots, features, agents, canDiscount, poss
           <h2>2 · Plot</h2>
           {plots.length === 0 && <div className="alert-err">No available plots. Add plots in Plots.</div>}
           <div className="grid sm:grid-cols-3 gap-3">
-            <label className="label">Phase / block<select className="input" value={blockId} onChange={(e) => { setBlockId(Number(e.target.value)); setCatId(0); setPlotId(0); }}>{blocks.map(([id, l]) => <option key={id} value={id}>{l}</option>)}</select></label>
+            <label className="label">Phase / block<select className="input" value={blockId} onChange={(e) => { setBlockId(Number(e.target.value)); setCatId(0); setPlotId(0); setPriceEdit(null); setDevEdit(null); }}>{blocks.map(([id, l]) => <option key={id} value={id}>{l}</option>)}</select></label>
             <label className="label">Size<select className="input" value={catId} onChange={(e) => { setCatId(Number(e.target.value)); setPlotId(0); }}><option value={0}>All sizes</option>{cats.map(([id, l]) => <option key={id} value={id}>{l}</option>)}</select></label>
             <label className="label">Plot # (available)
-              <select className="input" value={plotId} onChange={(e) => { const p = plots.find((x) => x.id === Number(e.target.value)); setPlotId(Number(e.target.value)); if (p?.feature_id) setFeatureId(p.feature_id); }}>
+              <select className="input" value={plotId} onChange={(e) => { const p = plots.find((x) => x.id === Number(e.target.value)); setPlotId(Number(e.target.value)); setPriceEdit(null); setDevEdit(null); if (p?.feature_id) setFeatureId(p.feature_id); }}>
                 <option value={0}>Choose…</option>
-                {plotChoices.map((p) => <option key={p.id} value={p.id}>{p.plot_no} · {p.cat}{p.type === 'COMMERCIAL' ? ' · Commercial' : ''}</option>)}
+                {plotChoices.map((p) => <option key={p.id} value={p.id}>{p.plot_no} · {p.cat}{p.type === 'COMMERCIAL' ? ' · Commercial' : ''}{p.res_id ? ` · reserved for ${p.res_name} till ${p.res_until}` : ''}</option>)}
               </select>
             </label>
           </div>
@@ -142,12 +153,13 @@ export default function BookingForm({ plots, features, agents, canDiscount, poss
                 {[25, 35, 45].map((x) => <button type="button" key={x} className={pill(dpPct === x)} onClick={() => setDpPct(x)}>{x}%</button>)}
                 <input className="input-sm w-32" value={dpPct !== null ? String(dpAmount) : dp} onChange={(e) => { setDpPct(null); setDp(e.target.value); }} aria-label="Down payment amount" inputMode="numeric" />
               </div>
+              {plot && <span className="text-xs muted">= {dpShare}% of {money(totalPre)}{dpPct !== null && unit > 1 ? ` (rounded to the nearest ${unit.toLocaleString('en-US')})` : ''}</span>}
             </div>
           </div>
           <div className="grid sm:grid-cols-4 gap-3">
             <label className="label">Start date<input type="date" className="input" value={start} onChange={(e) => setStart(e.target.value)} /></label>
             <label className="label">Half-yearly payment<input className="input" value={half} onChange={(e) => setHalf(e.target.value)} inputMode="numeric" /></label>
-            <label className="label">Possession fee<input className="input" value={possTouched ? poss : String(possAmount)} onChange={(e) => { setPossTouched(true); setPoss(e.target.value); }} inputMode="numeric" /></label>
+            <label className="label">Possession fee<input className="input" value={possTouched ? poss : String(possAmount)} onChange={(e) => { setPossTouched(true); setPoss(e.target.value); }} inputMode="numeric" />{plot && <span className="text-xs font-normal muted">= {possShare}% of total{possTouched ? '' : ` (project rate ${possessionPct}%)`}</span>}</label>
             <label className="label">Fixed monthly <span className="font-normal muted">(optional)</span><input className="input" value={instOverride} onChange={(e) => setInstOverride(e.target.value)} inputMode="numeric" placeholder="auto" /></label>
           </div>
           {plan?.error && <div className="alert-err">{plan.error}</div>}
@@ -198,12 +210,23 @@ export default function BookingForm({ plots, features, agents, canDiscount, poss
       <aside className="basis-[300px] grow min-w-0 flex flex-col gap-4 lg:sticky lg:top-6">
         <section className="card-pad flex flex-col gap-2.5 text-sm">
           <h2 className="mb-1">Price summary</h2>
-          <div className="flex justify-between"><span className="muted">Plot price {plot ? `(${plot.cat})` : ''}</span><span>{money(base)}</span></div>
+          {canPrice && plot ? (
+            <div className="flex justify-between items-center gap-2"><span className="muted">Plot price ({plot.cat})</span>
+              <input className={`input-sm w-32 text-right ${Math.abs(base - listBase) > 0.009 ? '!border-[#F79009] !bg-[#FFFAEB]' : ''}`} value={priceEdit ?? String(listBase)} onChange={(e) => setPriceEdit(e.target.value)} inputMode="numeric" aria-label="Plot price for this booking" /></div>
+          ) : (
+            <div className="flex justify-between"><span className="muted">Plot price {plot ? `(${plot.cat})` : ''}</span><span>{money(base)}</span></div>
+          )}
+          {priceChanged && <div className="text-xs font-semibold text-[#B54708] -mt-1">Changed for this booking · list price {money(listBase)}{Math.abs(devc - listDev) > 0.009 ? `, development ${money(listDev)}` : ''} <button type="button" className="link ml-1" onClick={() => { setPriceEdit(null); setDevEdit(null); }}>Undo</button></div>}
           <div className="flex justify-between"><span className="muted">Feature {feat && Number(feat.charge_pct) ? `(${feat.name})` : ''}</span><span>{plan && plan.featureCharge ? money(plan.featureCharge) : '—'}</span></div>
           <div className="flex justify-between items-center"><span className="muted">Discount</span>
             <input className="input-sm w-32 text-right" value={discount} onChange={(e) => setDiscount(e.target.value)} disabled={!canDiscount} aria-label="Discount" title={canDiscount ? '' : 'Your role cannot give discounts'} inputMode="numeric" />
           </div>
-          <div className="flex justify-between"><span className="muted">Development charges</span><span>{money(devc)}</span></div>
+          {canPrice && plot ? (
+            <div className="flex justify-between items-center gap-2"><span className="muted">Development charges</span>
+              <input className={`input-sm w-32 text-right ${Math.abs(devc - listDev) > 0.009 ? '!border-[#F79009] !bg-[#FFFAEB]' : ''}`} value={devEdit ?? String(listDev)} onChange={(e) => setDevEdit(e.target.value)} inputMode="numeric" aria-label="Development charges for this booking" /></div>
+          ) : (
+            <div className="flex justify-between"><span className="muted">Development charges</span><span>{money(devc)}</span></div>
+          )}
           <div className="flex justify-between text-lg font-bold border-t border-[#E4E7EC] pt-2.5"><span>Total</span><span>{money(plan?.total ?? 0)}</span></div>
           {plot && <div className="flex justify-between muted"><span>Per Marla</span><span>{money((plan?.total ?? 0) / Number(plot.size_marla || 1))}</span></div>}
           <div className="mt-2 rounded-xl bg-[#F6F7F9] p-3 flex flex-col gap-1.5">
@@ -219,7 +242,7 @@ export default function BookingForm({ plots, features, agents, canDiscount, poss
           <label className="label mt-2">Notes<input className="input" value={notes} onChange={(e) => setNotes(e.target.value)} /></label>
         </section>
         <button className="btn btn-primary h-12 text-[15px]" disabled={pending || !plot || !!plan?.error}>{pending ? 'Saving…' : 'Save & send for approval'}</button>
-        <p className="text-[13px] muted text-center">Registration # will be <b>{regPreview}</b>. The plot is held as Booked until a manager approves.</p>
+        <p className="text-[13px] muted text-center">{reservation && <>Booking for <b>{reservation.name}</b> (reservation). </>}Registration # will be <b>{plot ? regPreviews[plot.block_id] : '—'}</b>. The plot is held as Booked until a manager approves.</p>
       </aside>
     </form>
   );

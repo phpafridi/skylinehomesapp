@@ -72,6 +72,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         { href: '/settings', label: 'Project settings', icon: 'gear', show: can(user, 'settings.manage') },
         { href: '/audit', label: 'Audit log', icon: 'list', show: can(user, 'audit.view') },
         { href: '/notifications', label: 'Notifications', icon: 'bell', show: true },
+        { href: '/database', label: 'Database', icon: 'gear', show: user.perms.includes('*') },
       ],
     },
   ];

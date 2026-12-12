@@ -63,7 +63,7 @@ async function transferAction__run(fd: FormData) {
       entry: fee > 0 ? entry : { post: false, lines: [] }, renameAccount: fd.get('rename_account') === 'on',
       bookingId: id,
       to: { name: String(fd.get('name') || ''), fatherName: s(fd, 'father_name'), cnic: String(fd.get('cnic') || ''), phone1: s(fd, 'phone1'), address: s(fd, 'address'), kinName: s(fd, 'kin_name'), kinRelation: s(fd, 'kin_relation'), kinCnic: s(fd, 'kin_cnic') },
-      fee, feePaidBy: fd.get('fee_paid_by') === 'SELLER' ? 'SELLER' : 'BUYER', mode,
+      fee, feePaidBy: 'BUYER', mode, // the transfer fee is always paid by the new owner
       bankCode: bank, instrumentNo: s(fd, 'instrument_no'), notes: s(fd, 'notes'), user: user.username,
     });
     transferId = r.transferId;

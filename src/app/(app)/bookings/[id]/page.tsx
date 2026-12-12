@@ -84,7 +84,8 @@ export default async function BookingPage({ params, searchParams }: { params: Pr
   return (
     <>
       <PageHeader title={`${b.cust} · ${b.reg_no}`} sub={<>S/o {b.father || '—'} · CNIC {b.cnic} · {b.phone1}</>} back={{ href: `/customers/${b.customer_id}`, label: 'Customer file' }}>
-        <Badge s={b.status} />
+        <Badge s={b.status} label={b.status === 'PENDING' ? 'Awaiting approval' : undefined} />
+        {can(user, 'customers.edit') && <Link href={`/customers/${b.customer_id}?edit=1`} className="btn btn-sm">Edit customer</Link>}
         <Link href={`/print/application/${id}`} target="_blank" className="btn btn-sm">Application</Link>
         <Link href={`/print/membership/${id}`} target="_blank" className="btn btn-sm">Membership</Link>
         <Link href={`/print/oath/${id}`} target="_blank" className="btn btn-sm">Oath</Link>

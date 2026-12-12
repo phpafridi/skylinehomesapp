@@ -15,8 +15,9 @@ export default function FeeBox({ seller, regNo, fileCode, cashCode, banks, accou
   return (
     <>
       <input type="hidden" name="mode" value={mode} />
-      <label className="label">Transfer fee<input name="fee" className="input" inputMode="decimal" value={fee} onChange={(e) => setFee(e.target.value)} /></label>
-      <label className="label">Fee paid by<select name="fee_paid_by" className="input"><option value="BUYER">Buyer</option><option value="SELLER">Seller ({seller})</option></select></label>
+      <label className="label">Transfer fee <span className="font-normal muted">(paid by the new owner)</span><input name="fee" className="input" inputMode="decimal" value={fee} onChange={(e) => setFee(e.target.value)} /></label>
+      <input type="hidden" name="fee_paid_by" value="BUYER" />
+      <p className="text-xs muted -mt-1">The receipt is made in the new owner’s name. {seller} (the seller) pays nothing here.</p>
       <div className="flex gap-1.5 flex-wrap">
         {[['CASH', 'Cash'], ['CHEQUE', 'Cheque'], ['PAY_ORDER', 'Pay order'], ['BANK_DRAFT', 'Bank draft'], ['BANK_TRANSFER', 'Transfer']].map(([k, l]) => <button type="button" key={k} className={pill(mode === k)} onClick={() => setMode(k)}>{l}</button>)}
       </div>

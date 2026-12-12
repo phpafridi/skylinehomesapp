@@ -22,6 +22,14 @@ export type PlanRow = {
   amount: number;
 };
 
+/**
+ * Rounding that fits the price: big prices use round thousands / hundreds,
+ * small prices are kept exact, so 25% always really is 25%.
+ */
+export const amountUnit = (total: number) => (total >= 1_000_000 ? 1000 : total >= 100_000 ? 100 : 1);
+export const installmentUnit = (total: number) => (total >= 1_000_000 ? 100 : total >= 100_000 ? 10 : 1);
+export const roundTo = (x: number, unit: number) => Math.round(x / unit) * unit;
+
 export function priceOf(i: Pick<PlanInput, 'plotPrice' | 'featurePct' | 'discount' | 'developmentCharges'>) {
   const featureCharge = round2((i.plotPrice * i.featurePct) / 100);
   const total = round2(i.plotPrice + featureCharge - i.discount + i.developmentCharges);
@@ -36,7 +44,8 @@ export function buildPlan(i: PlanInput): { rows: PlanRow[]; total: number; featu
   if (remaining < 0) return { rows: [], total, featureCharge, installment: 0, error: 'Down payment, half-yearly and possession are more than the total price.' };
   if (months === 0 && remaining > 0.01) return { rows: [], total, featureCharge, installment: 0, error: 'Add at least one installment month, or increase the down payment.' };
 
-  let inst = months > 0 ? Math.floor(remaining / months / 100) * 100 : 0;
+  const unit = installmentUnit(total);
+  let inst = months > 0 ? Math.floor(remaining / months / unit) * unit : 0;
   if (i.installmentOverride && i.installmentOverride > 0) inst = i.installmentOverride;
   if (months > 0 && inst * (months - 1) > remaining + 0.01) {
     return { rows: [], total, featureCharge, installment: inst, error: 'Monthly installment is too high for this price.' };

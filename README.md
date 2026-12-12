@@ -25,7 +25,7 @@ copy .env.example .env        # Windows  (Mac/Linux: cp .env.example .env)
 npm install
 
 # 3. create the database and all tables (MySQL must be running)
-npm run db:setup
+npm run db:migrate
 
 # 4. build and run
 npm run build
@@ -114,6 +114,42 @@ The bell next to the project name shows important activity by **other** users, w
 
 Click an item to open the receipt, booking or log. **Mark all as read** clears the count, and **See all** opens the Notifications page (90 days, filter by type, print or Excel).
 
+### File numbers per block
+The registration prefix (e.g. `SLH/`) is followed by the block's code: a plot sold in Block A gets `SLH/A/0001`, in Block B `SLH/B/0001`; each block counts on its own. Block codes are set in the setup wizard and can be changed in Project settings → Phases & blocks.
+
+### Reservations
+On the plot map, **Reserve for someone** holds an available plot for one person until a date (with optional CNIC, phone and token amount). Only that person can book it until then: **Book for …** opens the booking form already filled in. Reservations can be extended or cancelled, and when the date passes the plot is free again by itself. Bookings → **Reservations** lists them all. Permission: "Reserve plots for a person" (Manager and Sales officer have it).
+
+### Land profile
+Project settings → **Land profile** (also in the setup wizard): total land, land cost, and the land used for masjid, park, roads, wastage and so on. It shows the plot area (from plot sizes), how much land is not yet planned, and land cost per Kanal, per sellable Marla and per plot.
+
+### Changing the price on a booking
+Users with "Change plot price on a booking" (Manager; Super Admin) can change the plot price and development charges for one booking on the booking form. The change is marked on the form and logged; the category's list price stays the same.
+
+## Database updates, backup and reset
+
+The database is built from the numbered files in `database/migrations` (001_base.sql, 002…, 010…). Each one runs **once**; the `schema_migrations` table remembers which ran. A database made before this existed is recognised automatically (no need to run anything by hand).
+
+**After uploading new code:** open **Database** in the menu (Super Admin) and press **Apply updates**, or run `npm run db:migrate`. Then `npm run build` and restart.
+
+| Command | What it does |
+|---|---|
+| `npm run db:migrate` | create the database, or apply the updates not run yet |
+| `npm run db:status` | list the update files and whether they ran |
+| `npm run db:backup` | save a full backup in the `backups` folder |
+| `npm run db:reset` | **delete all Skyline data** and run every update again (asks you to type RESET ALL DATA; saves a backup first) |
+
+The **Database** page has the same: update status and **Apply updates**, **Download backup** (.sql to restore with phpMyAdmin → Import), and **Reset database** (type RESET ALL DATA and your password; a backup is saved in `backups/` first; afterwards you create the Super Admin and run the setup). Tables of other apps in the same database are never touched. On a live server you can switch reset off with `DISABLE_DB_RESET=1` in `.env`.
+
+`database/schema.sql` is all the update files in one, for a manual import into an empty database.
+
+## Editing after setup
+
+- **Project settings:** project details, land profile (your measures: sq ft in a Marla, Marla in a Kanal; total land and every land use in Kanal, Marla, Acre or Sq ft),
+  **plots per category** (raise the number to add plots with the next numbers in the block, lower it to remove free never-booked plots; the project's total plots always equals the real count), blocks (rename, code, delete an empty block), categories and prices (add, edit, delete one with no plots), features (add, edit, delete an unused one), theme.
+- **Plots:** edit any plot; add plots; delete a plot that was never booked.
+- **Customers:** **Edit customer details** on the customer page (or **Edit customer** on a booking). If the name changes, the customer's file accounts are renamed too. Permission: "Edit customer details".
+
 ## 5. User access and the audit log
 
 **Access.** Each user has a role (Users & roles → Roles), and each role is a list of ticked permissions. To change one person without touching their role, open **Users & roles → Access & log** for that user. Every permission there can be set to:
@@ -151,6 +187,7 @@ mysql -u root -p skyline < database/migrations/005_security_departments.sql
 mysql -u root -p skyline < database/migrations/006_voucher_payments.sql
 mysql -u root -p skyline < database/migrations/007_theme_agent_vouchers.sql
 mysql -u root -p skyline < database/migrations/008_notifications.sql
+mysql -u root -p skyline < database/migrations/009_blocks_reservations_land.sql
 ```
 A new install only needs `schema.sql`, which already includes them.
 

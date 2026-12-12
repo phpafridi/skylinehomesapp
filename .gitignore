@@ -1,5 +1,6 @@
-node_modules
-.next
-.env
 *.tsbuildinfo
+.env
+.next
+backups/
 next-env.d.ts
+node_modules

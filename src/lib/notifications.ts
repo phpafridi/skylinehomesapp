@@ -8,6 +8,8 @@ export type Note = { key: string; kind: NoteKind; title: string; message: string
 /** Which actions become notifications, and for whom. */
 const ACTIONS: Record<string, { kind: NoteKind; title: string }> = {
   'Booking: create': { kind: 'booking', title: 'New booking' },
+  'Plot: reserve': { kind: 'booking', title: 'Plot reserved' },
+  'Plot: cancel reservation': { kind: 'booking', title: 'Reservation cancelled' },
   'Booking: approve': { kind: 'booking', title: 'Booking approved' },
   'Booking: reject': { kind: 'booking', title: 'Booking rejected' },
   'File: cancel': { kind: 'booking', title: 'File cancelled' },

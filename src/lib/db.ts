@@ -6,6 +6,18 @@ declare global {
   var __skylinePool: Pool | undefined;
 }
 
+/**
+ * MySQL 8 signs in with caching_sha2_password. Without TLS the driver must fetch the server's key,
+ * which is only safe when the database is on the same machine (localhost), so that is allowed automatically.
+ * For a database on another machine use DB_SSL=1, or DB_ALLOW_PUBLIC_KEY_RETRIEVAL=1 on a trusted network.
+ */
+export function dbSecurity(url: string): { allowPublicKeyRetrieval?: boolean; ssl?: { rejectUnauthorized: boolean } } {
+  const host = (() => { try { return new URL(url).hostname; } catch { return ''; } })();
+  const local = ['localhost', '127.0.0.1', '::1', '[::1]'].includes(host);
+  if (process.env.DB_SSL === '1') return { ssl: { rejectUnauthorized: process.env.DB_SSL_INSECURE !== '1' } };
+  return local || process.env.DB_ALLOW_PUBLIC_KEY_RETRIEVAL === '1' ? { allowPublicKeyRetrieval: true } : {};
+}
+
 function createPool(): Pool {
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error('DATABASE_URL is not set. Copy .env.example to .env and fill it in.');
@@ -15,6 +27,7 @@ function createPool(): Pool {
     dateStrings: true, // DATE / DATETIME come back as strings, no timezone surprises
     decimalNumbers: true, // DECIMAL columns come back as numbers
     charset: 'utf8mb4',
+    ...dbSecurity(url),
   });
 }
 

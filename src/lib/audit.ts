@@ -6,6 +6,15 @@ import { getUser, type SessionUser } from './auth';
 
 // Readable names for actions in the audit log
 const LABELS: Record<string, string> = {
+  deletePlot: 'Plot: delete',
+  updateCustomer: 'Customer: edit',
+  runMigrations: 'Database: apply updates',
+  resetDatabase: 'Database: reset',
+  reservePlot: 'Plot: reserve',
+  extendReservation: 'Plot: extend reservation',
+  cancelReservation: 'Plot: cancel reservation',
+  saveLandProfile: 'Settings: land profile',
+  saveBlockCodes: 'Settings: block codes',
   saveTheme: 'Settings: theme colours',
   uploadBrandImage: 'Settings: upload logo/icon',
   removeBrandImage: 'Settings: remove logo/icon',
