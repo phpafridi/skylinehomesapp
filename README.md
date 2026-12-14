@@ -83,7 +83,8 @@ Suggested entries (all editable):
 |---|---|
 | Receipt: cash / bank | Dr Cash in Hand or Bank · Cr File account |
 | Receipt: **adjustment (JV)**, e.g. a car taken in down payment | Dr the account you pick (e.g. Vehicles received) · Cr File account |
-| Registration / transfer fee | Dr Cash or Bank · Cr File account |
+| Registration fee | Dr Cash or Bank · Cr File account |
+| Transfer fee | Dr Cash or Bank · Cr the buyer's new file account |
 | Sale (optional, off by default) | Dr File account · Cr Plot Sales |
 | Commission earned (when the down payment is complete) | Dr Commission expense · Cr Agent's account |
 | Commission paid | Dr Agent's account · Cr Cash or Bank |
@@ -120,8 +121,25 @@ The registration prefix (e.g. `SLH/`) is followed by the block's code: a plot so
 ### Reservations
 On the plot map, **Reserve for someone** holds an available plot for one person until a date (with optional CNIC, phone and token amount). Only that person can book it until then: **Book for …** opens the booking form already filled in. Reservations can be extended or cancelled, and when the date passes the plot is free again by itself. Bookings → **Reservations** lists them all. Permission: "Reserve plots for a person" (Manager and Sales officer have it).
 
-### Land profile
-Project settings → **Land profile** (also in the setup wizard): total land, land cost, and the land used for masjid, park, roads, wastage and so on. It shows the plot area (from plot sizes), how much land is not yet planned, and land cost per Kanal, per sellable Marla and per plot.
+### Transferring a file
+**Transfer file** on an approved booking. The seller's account (GSL) is **not changed**, so it keeps their full history. The buyer gets a **new account**, created automatically (next free code under the customer files GL, named "SLH/A/0001 · Plot 1 Block A · buyer"). The transfer fee is credited to it, and the file continues on it for the remaining balance. The booking page lists the previous owners' accounts with a Ledger link.
+
+On the transfer form choose **Continue the same plan** or **Change the plan**. "Change the plan" opens the new plan page right after the transfer.
+
+### Changing the instalment plan
+**Change plan** on an approved booking (permission: transfer files, or change plot price). Paid instalments and the down payment stay as they are. A part-paid instalment is closed at what was paid. Everything unpaid is replaced by a new plan: start date, optional advance, number of months, half-yearly amount, possession fee, optional fixed monthly amount. A preview shows each payment before you save.
+
+### Society profile and buying more land
+Menu **SOCIETY → Society profile** (`/society`): total land, land cost, plots sold and left, your measures (sq ft in a Marla, Marla in a Kanal), and the land used for masjid, park, roads, wastage and so on, in Kanal, Marla, Acre or Sq ft.
+
+The land is kept as a list of **land purchases**. The land entered in the setup wizard is the first one, "Original land". Total land and land cost are always the sum of the purchases.
+
+**+ Buy more land** records a new purchase at its own price: date, area, price paid, seller. In the same step you can
+- add new plots, in an existing block (numbers continue after its last plot) or in a new block (with its own file numbers, e.g. SLH/C/0001),
+- add the roads, wastage and other land uses that come with it,
+- tick "Make voucher now" to send a CPV (Dr Land, Cr Cash or Bank) to Authenticate Vouchers.
+
+A purchase can be edited later. It can only be deleted if it added no plots, and the only purchase can never be deleted.
 
 ### Changing the price on a booking
 Users with "Change plot price on a booking" (Manager; Super Admin) can change the plot price and development charges for one booking on the booking form. The change is marked on the form and logged; the category's list price stays the same.
@@ -145,7 +163,8 @@ The **Database** page has the same: update status and **Apply updates**, **Downl
 
 ## Editing after setup
 
-- **Project settings:** project details, land profile (your measures: sq ft in a Marla, Marla in a Kanal; total land and every land use in Kanal, Marla, Acre or Sq ft),
+- **Society profile:** measures, land purchases (edit price, area, seller) and land uses.
+- **Project settings:** project details,
   **plots per category** (raise the number to add plots with the next numbers in the block, lower it to remove free never-booked plots; the project's total plots always equals the real count), blocks (rename, code, delete an empty block), categories and prices (add, edit, delete one with no plots), features (add, edit, delete an unused one), theme.
 - **Plots:** edit any plot; add plots; delete a plot that was never booked.
 - **Customers:** **Edit customer details** on the customer page (or **Edit customer** on a booking). If the name changes, the customer's file accounts are renamed too. Permission: "Edit customer details".
@@ -188,7 +207,12 @@ mysql -u root -p skyline < database/migrations/006_voucher_payments.sql
 mysql -u root -p skyline < database/migrations/007_theme_agent_vouchers.sql
 mysql -u root -p skyline < database/migrations/008_notifications.sql
 mysql -u root -p skyline < database/migrations/009_blocks_reservations_land.sql
+mysql -u root -p skyline < database/migrations/010_customer_edit.sql
+mysql -u root -p skyline < database/migrations/011_units_and_plot_counts.sql
+mysql -u root -p skyline < database/migrations/012_land_purchases.sql
+mysql -u root -p skyline < database/migrations/013_transfer_accounts.sql
 ```
+Easier: `npm run db:migrate` (or **Database → Apply updates** in the app) runs only the ones you are missing.
 A new install only needs `schema.sql`, which already includes them.
 
 ## 6. Project layout

@@ -3,7 +3,7 @@ import { requireUser } from '@/lib/auth';
 import { q } from '@/lib/db';
 import { currentProject } from '@/lib/project';
 import { Msg, PageHeader } from '@/components/ui';
-import { addBlock, removeBrandImage, saveBlockCodes, saveCategories, saveFeatures, saveLandProfile, saveProject, saveTheme, uploadBrandImage } from './actions';
+import { addBlock, removeBrandImage, saveBlockCodes, saveCategories, saveFeatures, saveProject, saveTheme, uploadBrandImage } from './actions';
 import LandUses, { type LandUse } from '@/components/LandUses';
 import type { AreaUnit } from '@/lib/units';
 import { blockCode, normPrefix } from '@/lib/project';
@@ -34,17 +34,10 @@ export default async function Settings({ searchParams }: { searchParams: Promise
         <Link href="/setup" className="btn btn-sm">+ Add another project</Link>
       </PageHeader>
       <Msg sp={sp} />
-      <form id="land" action={saveLandProfile} className="card-pad flex flex-col gap-4">
-        <div><h2>Land profile</h2><p className="text-sm muted">Your measures (how many sq ft in a Marla), the whole land, its cost and how it is used: plots, masjid, park, roads, wastage. Enter each area in Kanal, Marla, Acre or Sq ft. Plot area comes from the plots and their sizes.</p></div>
-        <LandUses
-          initial={{
-            marlaSqft: Number(p.marla_sqft) || 225, kanalMarla: Number(p.kanal_marla) || 20,
-            landValue: String(Number(p.land_area_value ?? p.total_area_kanal)), landUnit: (p.land_area_unit || 'KANAL') as AreaUnit, landCost: Number(p.land_cost) ? String(Number(p.land_cost)) : '',
-            uses: uses.map((u) => ({ name: u.name, kind: u.kind, area: String(Number(u.area_value ?? u.area_kanal)), unit: u.area_unit || 'KANAL', notes: u.notes || '' })),
-          }}
-          plotsMarla={Number(plotArea[0]?.marla || 0)} plotCount={Number(plotArea[0]?.cnt || 0)} />
-        <button className="btn btn-primary self-start">Save land profile</button>
-      </form>
+      <div id="land" className="card-pad flex flex-wrap justify-between items-center gap-3">
+        <div><h2>Land profile &amp; land purchases</h2><p className="text-sm muted">Measures, total land, land cost, buying more land and land use are on the Society profile page.</p></div>
+        <Link href="/society" className="btn">Open Society profile</Link>
+      </div>
       <section id="theme" className="card-pad flex flex-col gap-5">
         <div><h2>Theme</h2><p className="text-sm muted">Colours, logo and icon for the whole app and the printed documents.</p></div>
         <ThemeForm action={saveTheme} color={theme.color} accent={theme.accent} presets={PRESETS} name={p.name} />

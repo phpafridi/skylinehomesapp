@@ -25,6 +25,8 @@ const SIGNS: Record<string, string> = {
   '009': "SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'plot_reservations'",
   '010': "SELECT COUNT(*) AS n FROM roles WHERE name = 'Manager' AND permissions LIKE '%customers.edit%'",
   '011': "SELECT COUNT(*) AS n FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'projects' AND column_name = 'marla_sqft'",
+  '012': "SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'land_purchases'",
+  '013': "SELECT COUNT(*) AS n FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'booking_transfers' AND column_name = 'to_gsl_code'",
 };
 
 export async function connect(): Promise<Connection> {

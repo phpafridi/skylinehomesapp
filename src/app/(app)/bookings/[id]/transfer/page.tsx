@@ -1,12 +1,15 @@
 import { notFound } from 'next/navigation';
 import { requireUser } from '@/lib/auth';
-import { one } from '@/lib/db';
+import { one, q } from '@/lib/db';
 import { bankAccounts } from '@/lib/accounts';
 import { money } from '@/lib/format';
 import { Msg, PageHeader } from '@/components/ui';
 import { can } from '@/lib/auth';
 import { accountOptions, cashCode } from '@/lib/suggest-server';
 import FeeBox from './FeeBox';
+import PlanChoice from './PlanChoice';
+import { fileGlId } from '@/lib/files';
+import { nextGslCode } from '@/lib/accounts';
 import { transferAction } from '../../file-actions';
 
 export default async function TransferFile({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ err?: string }> }) {
@@ -20,6 +23,15 @@ export default async function TransferFile({ params, searchParams }: { params: P
        FROM bookings b JOIN customers cu ON cu.id = b.customer_id JOIN plots p ON p.id = b.plot_id JOIN blocks bl ON bl.id = p.block_id WHERE b.id = ?`, [id]);
   if (!b) notFound();
   const banks = await bankAccounts();
+  const accounts = await accountOptions();
+  const glId = await fileGlId(b.gsl_code);
+  const newCode = glId ? await nextGslCode(glId) : null;
+  const glName = glId ? (await one<{ GL_name: string }>('SELECT GL_name FROM fin_gl WHERE GL_id = ?', [glId]))?.GL_name ?? '' : '';
+  const newName = `${b.reg_no} · Plot ${b.plot_no} ${b.block} · new owner`;
+  const acctList = newCode ? [{ code: newCode, name: `${newName} (created on transfer)`, gl: glName }, ...accounts] : accounts;
+  const canPlan = can(user, 'files.transfer') || can(user, 'bookings.price');
+  const fileAcc = b.gsl_code ? await one<{ GSL_name: string }>('SELECT GSL_name FROM fin_gsl WHERE GSL_code = ?', [b.gsl_code]) : null;
+  const vu = can(user, 'acc.vouchers');
   const outstanding = Number(b.total_price) - Number(b.paid);
   return (
     <>
@@ -52,9 +64,9 @@ export default async function TransferFile({ params, searchParams }: { params: P
               <div className="flex justify-between"><span>Balance the buyer will pay</span><b>{money(outstanding)}</b></div>
             </div>
             {Number(b.overdue) > 0 && <div className="alert-err">Overdue on this file: {money(b.overdue)}. Collect it before transferring, or the buyer takes it over.</div>}
-            <p className="text-xs muted">The plot, payments and schedule stay on this file; only the owner changes.</p>
-            <FeeBox seller={b.name} regNo={b.reg_no} fileCode={b.gsl_code} cashCode={await cashCode()} banks={banks.map((x) => ({ code: x.GSL_code, name: x.GSL_name }))} accounts={await accountOptions()} canEdit={can(user, 'acc.vouchers')} />
-            <button className="btn btn-primary h-12">Transfer &amp; print letter</button>
+            <input type="hidden" name="new_gsl_preview" value={newCode ?? ''} />
+            <FeeBox seller={b.name} regNo={b.reg_no} plotText={`Plot ${b.plot_no} ${b.block}`} sellerCode={b.gsl_code} sellerAcc={fileAcc?.GSL_name ?? null} canLink={vu} newCode={newCode} cashCode={await cashCode()} banks={banks.map((x) => ({ code: x.GSL_code, name: x.GSL_name }))} accounts={acctList} canEdit={vu} />
+            <PlanChoice outstanding={outstanding} canPlan={canPlan} />
           </section>
         </form>
       )}

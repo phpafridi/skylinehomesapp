@@ -6,6 +6,9 @@ import { getUser, type SessionUser } from './auth';
 
 // Readable names for actions in the audit log
 const LABELS: Record<string, string> = {
+  addLandPurchase: 'Land: buy more land',
+  updateLandPurchase: 'Land: edit purchase',
+  deleteLandPurchase: 'Land: delete purchase',
   deletePlot: 'Plot: delete',
   updateCustomer: 'Customer: edit',
   runMigrations: 'Database: apply updates',
@@ -28,7 +31,7 @@ const LABELS: Record<string, string> = {
   reopenVoucher: 'Voucher: reopen', resolveError: 'Error log: resolve', addGl: 'COA: add GL', addGsl: 'COA: add GSL', renameGsl: 'COA: rename GSL', renameGl: 'COA: rename GL',
   addDepartment: 'COA: add department', createBooking: 'Booking: create', decideBooking: 'Booking: decide', approveBookingAction: 'Booking: approve', rejectBookingAction: 'Booking: reject',
   receivePaymentAction: 'Payment: receive', cancelFileAction: 'File: cancel', refundAction: 'Refund: pay', transferAction: 'File: transfer', possessionAction: 'Possession: update',
-  linkFileAccount: 'File: link account', createFileAccount: 'File: create account', updatePlot: 'Plot: edit', setPlotBlocked: 'Plot: hold / release', addPlots: 'Plots: add',
+  linkFileAccount: 'File: link account', replanAction: 'File: change plan', createFileAccount: 'File: create account', updatePlot: 'Plot: edit', setPlotBlocked: 'Plot: hold / release', addPlots: 'Plots: add',
   addUser: 'User: add', updateUser: 'User: edit', saveRoles: 'Roles: save permissions', addRole: 'Roles: add', saveUserAccess: 'User: change access', changeMyPassword: 'Change own password',
   saveProject: 'Settings: project', addBlock: 'Settings: add block', saveCategories: 'Settings: categories & prices', saveFeatures: 'Settings: features',
   addAgentAction: 'Agent: add', updateAgentAction: 'Agent: edit', payCommissionAction: 'Commission: pay', postLaterAction: 'Accounting entry: post',

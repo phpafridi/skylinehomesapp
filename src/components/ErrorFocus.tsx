@@ -70,6 +70,7 @@ if (typeof window !== 'undefined') {
 function restoreTyped() {
   if (!snapshot.length) return;
   let form = lastForm && lastForm.isConnected ? lastForm : null;
+  if (form && sig(form) !== signature) form = null;
   if (!form) form = Array.from(document.forms).find((f) => sig(f) === signature) || null;
   if (!form) return;
   for (const { el, name, i } of named(form)) {
@@ -122,6 +123,9 @@ function bubble(el: HTMLElement, message: string) {
 export function focusError(message: string, field?: string | null) {
   if (!message) return;
   restoreTyped();
+  // React may reset the form a moment after the failed action; put the typed values back again (only empty fields are filled)
+  window.setTimeout(restoreTyped, 350);
+  window.setTimeout(restoreTyped, 1000);
   const scope: ParentNode = lastForm && lastForm.isConnected ? lastForm : document;
   const targets = field ? [`[name="${field}"]`] : RULES.find(([re]) => re.test(message))?.[1] || [];
   for (const t of targets) {

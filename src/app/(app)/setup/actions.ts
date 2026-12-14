@@ -85,6 +85,7 @@ async function createProject__run(_: unknown, fd: FormData): Promise<{ error: st
     );
     const blockIds: number[] = [];
     for (const [i, b] of data.blocks.entries()) blockIds.push((await exec('INSERT INTO blocks (project_id, phase, name, code) VALUES (?,?,?,?)', [pid, b.phase, b.name, codes[i]], c)).insertId);
+    await exec("INSERT INTO land_purchases (project_id, purchase_date, title, area_value, area_unit, cost, created_by_name) VALUES (?, CURDATE(), 'Original land', ?, ?, ?, ?)", [pid, landValue, landUnit, landCost, user.name], c);
     for (const u of landUses) await exec('INSERT INTO project_land_uses (project_id, name, kind, area_kanal, area_value, area_unit, notes) VALUES (?,?,?,?,?,?,?)', [pid, u.name, u.kind, u.kanal, u.value, u.unit, u.notes], c);
     for (const f of data.features) await exec('INSERT INTO plot_features (project_id, name, charge_pct) VALUES (?,?,?)', [pid, f.name, f.pct], c);
     const nextNo = blockIds.map(() => 1);

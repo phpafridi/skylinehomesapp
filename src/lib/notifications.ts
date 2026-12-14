@@ -3,7 +3,7 @@ import { can, canAny, type SessionUser } from './auth';
 import { one, q } from './db';
 
 export type NoteKind = 'booking' | 'payment' | 'voucher' | 'deleted' | 'admin';
-export type Note = { key: string; kind: NoteKind; title: string; message: string; who: string; at: string; href: string | null; unread: boolean };
+export type Note = { key: string; kind: NoteKind; title: string; message: string; who: string; at: string; href: string | null; unread: boolean; mine: boolean };
 
 /** Which actions become notifications, and for whom. */
 const ACTIONS: Record<string, { kind: NoteKind; title: string }> = {
@@ -71,7 +71,7 @@ export async function seenAt(user: SessionUser): Promise<string | null> {
   return r?.s ?? null;
 }
 
-/** Latest notifications for this user (others' actions only), newest first. */
+/** Latest notifications for this user, newest first. Your own actions are listed too ("by you"); everything since the bell was last opened counts as new. */
 export async function notifications(user: SessionUser, opts: { limit?: number; kind?: NoteKind | null; days?: number } = {}): Promise<{ items: Note[]; unread: number }> {
   const limit = Math.min(opts.limit ?? 30, 300);
   const days = opts.days ?? 30;
@@ -81,15 +81,15 @@ export async function notifications(user: SessionUser, opts: { limit?: number; k
   const out: (Note & { t: string; target: string | null })[] = [];
 
   if (actions.length) {
-    const rows = await q<{ id: number; action: string; message: string | null; user_name: string | null; at: string; target: string | null }>(
-      `SELECT id, action, message, user_name, DATE_FORMAT(created_at, '%Y-%m-%d %H:%i:%s') AS at, target FROM audit_log
-        WHERE result = 'OK' AND action IN (${actions.map(() => '?').join(',')}) AND (user_id IS NULL OR user_id <> ?)
+    const rows = await q<{ id: number; action: string; message: string | null; user_name: string | null; at: string; target: string | null; mine: number }>(
+      `SELECT id, action, message, user_name, DATE_FORMAT(created_at, '%Y-%m-%d %H:%i:%s') AS at, target, (user_id = ?) AS mine FROM audit_log
+        WHERE result = 'OK' AND action IN (${actions.map(() => '?').join(',')})
           AND created_at > NOW() - INTERVAL ${Number(days)} DAY
-        ORDER BY id DESC LIMIT ${limit}`, [...actions, user.id]);
+        ORDER BY id DESC LIMIT ${limit}`, [user.id, ...actions]);
     for (const r of rows) {
       const a = ACTIONS[r.action];
       const msg = r.message && !r.message.startsWith('→') ? r.message : '';
-      out.push({ key: 'a' + r.id, kind: a.kind, title: a.title, message: msg, who: r.user_name || '—', at: r.at, t: r.at, target: r.target, href: r.target && !r.target.startsWith('/no-access') ? r.target : null, unread: false });
+      out.push({ key: 'a' + r.id, kind: a.kind, title: a.title, message: msg, who: r.user_name || '—', at: r.at, t: r.at, target: r.target, href: r.target && !r.target.startsWith('/no-access') ? r.target : null, unread: false, mine: !!r.mine });
     }
   }
   if (kinds.includes('admin')) {
@@ -103,16 +103,16 @@ export async function notifications(user: SessionUser, opts: { limit?: number; k
       const k = r.username + r.at.slice(0, 10);
       if (seenKey.has(k)) continue;
       seenKey.add(k);
-      out.push({ key: 'l' + r.id, kind: 'admin', title: 'Account locked (wrong passwords)', message: `${r.username} · from ${r.ip || 'unknown IP'}`, who: r.username || '—', at: r.at, t: r.at, target: null, href: '/audit?result=FAILED', unread: false });
+      out.push({ key: 'l' + r.id, kind: 'admin', title: 'Account locked (wrong passwords)', message: `${r.username} · from ${r.ip || 'unknown IP'}`, who: r.username || '—', at: r.at, t: r.at, target: null, href: '/audit?result=FAILED', unread: false, mine: false });
     }
   }
   if (kinds.includes('deleted')) {
     const del = await q<{ id: number; RefNo: string | null; vchr_type: string | null; action: string; details: string; by_user: string; at: string }>(
       `SELECT id, RefNo, vchr_type, action, details, by_user, DATE_FORMAT(at, '%Y-%m-%d %H:%i:%s') AS at FROM fin_vch_deleted_log
-        WHERE by_user <> ? AND at > NOW() - INTERVAL ${Number(days)} DAY ORDER BY id DESC LIMIT ${limit}`, [user.username]);
+        WHERE at > NOW() - INTERVAL ${Number(days)} DAY ORDER BY id DESC LIMIT ${limit}`);
     for (const r of del) {
       out.push({ key: 'd' + r.id, kind: 'deleted', title: r.action === 'Trashed' ? 'Voucher deleted' : 'Voucher line deleted',
-        message: `${r.RefNo || r.vchr_type || ''} · ${r.details.split('\n')[0].slice(0, 160)}`, who: r.by_user, at: r.at, t: r.at, target: null, href: '/accounts/deleted-logs', unread: false });
+        message: `${r.RefNo || r.vchr_type || ''} · ${r.details.split('\n')[0].slice(0, 160)}`, who: r.by_user, at: r.at, t: r.at, target: null, href: '/accounts/deleted-logs', unread: false, mine: r.by_user === user.username });
     }
   }
   out.sort((a, b) => (a.t < b.t ? 1 : -1));

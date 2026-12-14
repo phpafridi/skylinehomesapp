@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { ACRE_SQFT, MARLA_PRESETS, UNIT_LABEL, areaText, fromMarla, kanalMarlaText, measuresText, toMarla, type AreaUnit, type Measures } from '@/lib/units';
 
-export type LandUse = { name: string; kind: 'AMENITY' | 'ROAD' | 'WASTAGE' | 'OTHER'; area: string; unit?: AreaUnit; notes?: string };
+export type LandUse = { name: string; kind: 'AMENITY' | 'ROAD' | 'WASTAGE' | 'OTHER'; area: string; unit?: AreaUnit; notes?: string; purchaseId?: number | null };
 export const KIND_LABEL: Record<LandUse['kind'], string> = { AMENITY: 'Amenity (masjid, park …)', ROAD: 'Roads & streets', WASTAGE: 'Wastage', OTHER: 'Other' };
 export const DEFAULT_USES: LandUse[] = [
   { name: 'Masjid', kind: 'AMENITY', area: '', unit: 'MARLA' },
@@ -23,9 +23,11 @@ export type LandInitial = { marlaSqft: number; kanalMarla: number; landValue: st
  * Sends: marla_sqft, kanal_marla, land_value, land_unit, land_cost, uses (JSON).
  * `show` picks the parts to display (the setup wizard shows them on different steps; hidden parts still send their values).
  */
-export default function LandUses({ initial, plotsMarla, plotCount, show = 'all', onChange }: {
+export default function LandUses({ initial, plotsMarla, plotCount, show = 'all', onChange, fixedLand }: {
   initial: LandInitial; plotsMarla: number; plotCount: number;
   show?: 'all' | 'measures' | 'uses' | 'none'; onChange?: (x: { totalMarla: number; measures: Measures }) => void;
+  /** total land and cost come from land purchases: shown, not typed */
+  fixedLand?: { purchases: { area_value: number; area_unit: AreaUnit; cost: number }[] };
 }) {
   const [marlaSqft, setMarlaSqft] = useState(String(initial.marlaSqft));
   const [kanalMarla, setKanalMarla] = useState(String(initial.kanalMarla));
@@ -34,10 +36,10 @@ export default function LandUses({ initial, plotsMarla, plotCount, show = 'all',
   const [landCost, setLandCost] = useState(initial.landCost);
   const [rows, setRows] = useState<LandUse[]>(initial.uses.length ? initial.uses : DEFAULT_USES);
   const m: Measures = { marlaSqft: num(marlaSqft) || 225, kanalMarla: num(kanalMarla) || 20 };
-  const totalMarla = toMarla(num(landValue), landUnit, m);
+  const totalMarla = fixedLand ? fixedLand.purchases.reduce((a, x) => a + toMarla(Number(x.area_value), x.area_unit, m), 0) : toMarla(num(landValue), landUnit, m);
   const usesMarla = rows.reduce((a, r) => a + toMarla(num(r.area), r.unit || 'KANAL', m), 0);
   const left = totalMarla - plotsMarla - usesMarla;
-  const cost = num(landCost);
+  const cost = fixedLand ? fixedLand.purchases.reduce((a, x) => a + Number(x.cost), 0) : num(landCost);
   const preset = MARLA_PRESETS.some((p) => p.sqft === num(marlaSqft)) ? String(num(marlaSqft)) : 'custom';
   const set = (i: number, patch: Partial<LandUse>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const pct = (x: number) => (totalMarla > 0 ? `${f((x / totalMarla) * 100, 1)}%` : '');
@@ -73,6 +75,13 @@ export default function LandUses({ initial, plotsMarla, plotCount, show = 'all',
             </label>
           </div>
           <p className="text-xs muted">{measuresText(m)} · 1 acre = {f(ACRE_SQFT)} sq ft. All areas below use these measures.</p>
+          {fixedLand ? (
+            <div className="grid sm:grid-cols-[1.4fr_1fr] gap-3">
+              <div className="label">Total land<span className="input flex items-center bg-[#F6F7F9] font-semibold">{kanalMarlaText(totalMarla, m)}</span>
+                <span className="text-xs font-normal muted">= {areaText(totalMarla, m)} · from {fixedLand.purchases.length} purchase{fixedLand.purchases.length === 1 ? '' : 's'} below</span></div>
+              <div className="label">Land cost (all purchases)<span className="input flex items-center bg-[#F6F7F9] font-semibold">Rs {f(cost, 0)}</span></div>
+            </div>
+          ) : (
           <div className="grid sm:grid-cols-[1.4fr_1fr] gap-3">
             <label className="label">Total land
               <span className="flex gap-2">
@@ -83,6 +92,7 @@ export default function LandUses({ initial, plotsMarla, plotCount, show = 'all',
             </label>
             <label className="label">Land cost (Rs)<input className="input" value={landCost} onChange={(e) => setLandCost(e.target.value)} inputMode="numeric" placeholder="e.g. 250000000" /></label>
           </div>
+          )}
         </div>
       )}
 

@@ -14,6 +14,7 @@ import { createFileAccount, linkFileAccount, possessionAction, refundAction } fr
 import { accountOptions, cashCode, suggestSale } from '@/lib/suggest-server';
 import { Badge, Msg, PageHeader } from '@/components/ui';
 import PaymentForm from '@/components/PaymentForm';
+import FileAccountPrompt from '@/components/FileAccountPrompt';
 import { approveBookingAction, receivePaymentAction, rejectBookingAction } from '../actions';
 
 export default async function BookingPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ err?: string; ok?: string }> }) {
@@ -39,8 +40,8 @@ export default async function BookingPage({ params, searchParams }: { params: Pr
   const [agents, comms, transfers, refunds, earlier, poss] = await Promise.all([
     q<{ id: number; name: string; type: string }>('SELECT id, name, type FROM agents WHERE id IN (?, ?)', [b.company_id ?? 0, b.executive_id ?? 0]),
     q<{ agent_id: number; amount: number; pct: number; earned_at: string; reversed: number }>('SELECT agent_id, amount, pct, earned_at, reversed FROM commissions WHERE booking_id = ?', [id]),
-    q<{ id: number; date: string; from_name: string; to_name: string; balance_moved: number; fee: number; fee_paid_by: string }>(
-      'SELECT t.*, f.name AS from_name, tt.name AS to_name FROM booking_transfers t JOIN customers f ON f.id = t.from_customer_id JOIN customers tt ON tt.id = t.to_customer_id WHERE t.booking_id = ? ORDER BY t.id', [id]),
+    q<{ id: number; date: string; from_name: string; to_name: string; balance_moved: number; fee: number; fee_paid_by: string; from_gsl_code: number | null; from_gsl_name: string | null }>(
+      'SELECT t.*, f.name AS from_name, tt.name AS to_name, g.GSL_name AS from_gsl_name FROM booking_transfers t JOIN customers f ON f.id = t.from_customer_id JOIN customers tt ON tt.id = t.to_customer_id LEFT JOIN fin_gsl g ON g.GSL_code = t.from_gsl_code WHERE t.booking_id = ? ORDER BY t.id', [id]),
     q<{ id: number; date: string; amount: number; mode: string; voucher_id: number | null; RefNo: string | null }>('SELECT r.*, m.RefNo FROM refunds r LEFT JOIN fin_vch_mas m ON m.mas_vch_id = r.voucher_id WHERE r.booking_id = ? ORDER BY r.id', [id]),
     q<{ id: number; reg_no: string; cust: string }>("SELECT b2.id, b2.reg_no, cu.name AS cust FROM bookings b2 JOIN customers cu ON cu.id = b2.customer_id WHERE b2.plot_id = ? AND b2.id < ? AND b2.status = 'CANCELLED' ORDER BY b2.id", [b.plot_id, id]),
     possessionInfo(id),
@@ -90,6 +91,7 @@ export default async function BookingPage({ params, searchParams }: { params: Pr
         <Link href={`/print/membership/${id}`} target="_blank" className="btn btn-sm">Membership</Link>
         <Link href={`/print/oath/${id}`} target="_blank" className="btn btn-sm">Oath</Link>
         <Link href={`/print/plan/${id}`} target="_blank" className="btn btn-sm">Payment plan</Link>
+        {b.status === 'APPROVED' && (can(user, 'files.transfer') || can(user, 'bookings.price')) && <Link href={`/bookings/${id}/plan`} className="btn btn-sm">Change plan</Link>}
         {b.status === 'APPROVED' && can(user, 'files.transfer') && <Link href={`/bookings/${id}/transfer`} className="btn btn-sm">Transfer file</Link>}
         {b.status === 'APPROVED' && can(user, 'files.cancel') && <Link href={`/bookings/${id}/cancel`} className="btn btn-sm btn-danger">Cancel file</Link>}
       </PageHeader>
@@ -160,6 +162,15 @@ export default async function BookingPage({ params, searchParams }: { params: Pr
         {can(user, 'payments.receive') && ['PENDING', 'APPROVED'].includes(b.status) && (
           <section className="card-pad basis-[460px] grow min-w-0 border-2 !border-brand">
             <h2 className="mb-3">Receive payment</h2>
+            {!b.gsl_code && (
+              <div className="mb-4">
+                <FileAccountPrompt bookingId={id} back={`/bookings/${id}`}
+                  title="First create or link this customer's account (GSL)"
+                  why={`Payments are posted to the file's account in Accounts. Without it, ${b.cust}'s payments cannot go to the ledger.`}
+                  defaultName={`${b.reg_no} · Plot ${b.plot_no} ${b.block} · ${b.cust}`}
+                  accounts={accounts} gls={gls} canLink={vu} canCreate={can(user, 'acc.coa')} />
+              </div>
+            )}
             <PaymentForm
               key={`${b.status}-${pays.length}-${b.gsl_code}`}
               action={receivePaymentAction}
@@ -180,7 +191,15 @@ export default async function BookingPage({ params, searchParams }: { params: Pr
           <h2>File account (Accounts)</h2>
           {b.gsl_code ? (
             <div className="flex justify-between gap-2"><span><b className="tabular-nums">{b.gsl_code}</b> · {fileAcc?.GSL_name}</span><Link href={`/accounts/reports/view?r=ledger&gsl=${b.gsl_code}&from=2000-01-01`} className="link whitespace-nowrap">Ledger</Link></div>
-          ) : <p className="text-[#B42318] font-semibold">Not linked to an account yet.</p>}
+          ) : <p className="text-[#B42318] font-semibold">Not linked to an account yet. <a href="#file-account" className="link">Create or link GSL</a></p>}
+          {transfers.some((t) => t.from_gsl_code) && (
+            <div className="flex flex-col gap-1 border-t border-[#EAECF0] pt-2">
+              <span className="text-xs muted">Previous owners’ accounts (kept as history)</span>
+              {transfers.filter((t) => t.from_gsl_code).map((t) => (
+                <div key={t.id} className="flex justify-between gap-2"><span><b className="tabular-nums">{t.from_gsl_code}</b> · {t.from_gsl_name || t.from_name} <span className="muted text-xs">· until {fdate(t.date)}</span></span><Link href={`/accounts/reports/view?r=ledger&gsl=${t.from_gsl_code}&from=2000-01-01`} className="link whitespace-nowrap">Ledger</Link></div>
+              ))}
+            </div>
+          )}
           {waiting.length > 0 && (
             <div className="rounded-xl bg-[#FFFAEB] border border-[#FEDF89] px-3 py-2 text-xs">
               <b>Made in Accounts, not counted yet:</b>

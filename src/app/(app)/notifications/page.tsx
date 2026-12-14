@@ -34,7 +34,7 @@ export default async function NotificationsPage({ searchParams }: { searchParams
                   <td className="whitespace-nowrap">{n.at}</td>
                   <td className="whitespace-nowrap"><span className={`inline-block w-2.5 h-2.5 rounded-full mr-2 ${DOT[n.kind]}`} />{n.title}{n.unread && <span className="badge b-blue ml-2">New</span>}</td>
                   <td className="text-sm max-w-[420px] break-words">{n.message}</td>
-                  <td>{n.who}</td>
+                  <td>{n.mine ? 'You' : n.who}</td>
                   <td>{n.href && <Link href={n.href} className="btn btn-sm">Open</Link>}</td>
                 </tr>
               ))}

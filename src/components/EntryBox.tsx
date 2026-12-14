@@ -9,8 +9,8 @@ import AccountPicker from './AccountPicker';
  * Shows the suggested Dr/Cr lines; users with "Make vouchers" can change them.
  * The voucher it makes goes to Authenticate Vouchers.
  */
-export default function EntryBox({ suggestion, accounts, canEdit, defaultPost = true, note }: {
-  suggestion: ELine[]; accounts: GslOpt[]; canEdit: boolean; defaultPost?: boolean; note?: string;
+export default function EntryBox({ suggestion, accounts, canEdit, defaultPost = true, note, offNote }: {
+  suggestion: ELine[]; accounts: GslOpt[]; canEdit: boolean; defaultPost?: boolean; note?: string; offNote?: string;
 }) {
   const [lines, setLines] = useState<ELine[]>(suggestion);
   const [custom, setCustom] = useState(false);
@@ -76,7 +76,7 @@ export default function EntryBox({ suggestion, accounts, canEdit, defaultPost = 
           Make voucher now
         </label>
       </div>
-      {!post && <p className="text-xs muted">No voucher now. It can be posted later from this record (“Post entry”).</p>}
+      {!post && <p className="text-xs muted">{offNote || 'No voucher now. It can be posted later from this record (“Post entry”).'}</p>}
       {post && !editing && (
         <>
           <div className="flex flex-col gap-1.5 text-sm">

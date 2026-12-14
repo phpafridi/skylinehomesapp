@@ -172,7 +172,31 @@ export type NewOwner = { name: string; fatherName: string | null; cnic: string; 
  * only the owner changes. Optionally the file's account name is changed to the new owner.
  * A transfer fee is received like any receipt, with the user's entry.
  */
-export async function transferFile(p: { bookingId: number; to: NewOwner; fee: number; feePaidBy: 'SELLER' | 'BUYER'; mode: Mode; bankCode: number | null; instrumentNo: string | null; notes: string | null; renameAccount: boolean; user: string; entry: Entry }) {
+/** The GL a new file account (GSL) goes under: the seller's GL, else the customer files GL (3100000), else the first GL. */
+export async function fileGlId(sellerCode: number | null, c?: PoolConnection) {
+  if (sellerCode) {
+    const g = await one<{ GL_id: number }>('SELECT GL_id FROM fin_gsl WHERE GSL_code = ?', [sellerCode], c);
+    if (g) return g.GL_id;
+  }
+  const g = await one<{ GL_id: number }>('SELECT GL_id FROM fin_gl ORDER BY rang_start = 3100000 DESC, rang_start LIMIT 1', [], c);
+  return g?.GL_id ?? null;
+}
+
+/** Next free GSL code under a GL (inside the transaction). */
+async function nextCodeIn(c: PoolConnection, glId: number) {
+  const gl = await one<{ rang_start: number; rang_end: number }>('SELECT rang_start, rang_end FROM fin_gl WHERE GL_id = ?', [glId], c);
+  if (!gl) return null;
+  const max = await one<{ m: number | null }>('SELECT MAX(GSL_code) AS m FROM fin_gsl WHERE GSL_code BETWEEN ? AND ? FOR UPDATE', [gl.rang_start, gl.rang_end], c);
+  const code = (max?.m ?? gl.rang_start) + 1;
+  return code > gl.rang_end ? null : code;
+}
+
+/**
+ * Transfer a file to a new owner. The seller's account (GSL) stays exactly as it is (their history);
+ * the buyer gets a new account, the transfer fee is credited to it, and the file continues on it.
+ * previewCode: the code shown on the form for the new account; entry lines using it are moved to the real code.
+ */
+export async function transferFile(p: { bookingId: number; to: NewOwner; fee: number; feePaidBy: 'SELLER' | 'BUYER'; mode: Mode; bankCode: number | null; instrumentNo: string | null; notes: string | null; previewCode: number | null; buyerCode?: number | null; user: string; entry: Entry }) {
   return tx(async (c) => {
     const b = await one<{ id: number; reg_no: string; status: string; customer_id: number; total_price: number; gsl_code: number | null; cust: string; plot_no: string; block: string }>(
       'SELECT b.*, cu.name AS cust, p.plot_no, bl.name AS block FROM bookings b JOIN customers cu ON cu.id = b.customer_id JOIN plots p ON p.id = b.plot_id JOIN blocks bl ON bl.id = p.block_id WHERE b.id = ? FOR UPDATE', [p.bookingId], c,
@@ -184,7 +208,7 @@ export async function transferFile(p: { bookingId: number; to: NewOwner; fee: nu
     const cnic = `${digits.slice(0, 5)}-${digits.slice(5, 12)}-${digits.slice(12)}`;
     if (!p.to.name.trim()) throw new Error('New owner name is required');
     let buyer = await one<{ id: number; name: string }>('SELECT id, name FROM customers WHERE cnic = ?', [cnic], c);
-    if (buyer?.id === b.customer_id) throw new Error('The new owner is the same person as the current owner');
+    if (buyer?.id === b.customer_id) throw new Error(`CNIC ${cnic} is the seller's own CNIC. Enter the new owner's CNIC.`);
     if (!buyer) {
       const { insertId } = await exec(
         'INSERT INTO customers (name, father_name, cnic, phone1, address, kin_name, kin_relation, kin_cnic) VALUES (?,?,?,?,?,?,?,?)',
@@ -195,10 +219,26 @@ export async function transferFile(p: { bookingId: number; to: NewOwner; fee: nu
     const paidRow = await one<{ s: number | null }>('SELECT SUM(paid_amount) AS s FROM installments WHERE booking_id = ?', [b.id], c);
     const paid = round2(Number(paidRow?.s || 0));
     const outstanding = round2(Number(b.total_price) - paid);
-    await exec('UPDATE bookings SET customer_id = ? WHERE id = ?', [buyer.id, b.id], c);
-    if (p.renameAccount && b.gsl_code) {
-      await exec('UPDATE fin_gsl SET GSL_name = ? WHERE GSL_code = ?', [`${b.reg_no} · Plot ${b.plot_no} ${b.block} · ${buyer.name}`.slice(0, 100), b.gsl_code], c);
+    // The buyer's account: an existing GSL the user linked, or a new one. The seller's account is left untouched.
+    let newCode: number;
+    if (p.buyerCode) {
+      const g = await one<{ GSL_code: number }>('SELECT GSL_code FROM fin_gsl WHERE GSL_code = ?', [p.buyerCode], c);
+      if (!g) throw new Error(`Buyer's account (GSL) ${p.buyerCode} does not exist in Charts of Accounts`);
+      if (p.buyerCode === b.gsl_code) throw new Error(`Account (GSL) ${p.buyerCode} is the seller's account. Pick the buyer's own account, or let the app create a new one.`);
+      const used = await one<{ reg_no: string }>("SELECT reg_no FROM bookings WHERE gsl_code = ? AND id <> ? AND status IN ('PENDING','APPROVED')", [p.buyerCode, b.id], c);
+      if (used) throw new Error(`Account (GSL) ${p.buyerCode} is already the account of file ${used.reg_no}. Each file needs its own account.`);
+      newCode = p.buyerCode;
+    } else {
+      const glId = await fileGlId(b.gsl_code, c);
+      if (!glId) throw new Error('No GL found for customer accounts. Add one in Charts of Accounts.');
+      const code = await nextCodeIn(c, glId);
+      if (!code) throw new Error('The customer files GL is full. Add a GL in Charts of Accounts.');
+      newCode = code;
+      const newName = `${b.reg_no} · Plot ${b.plot_no} ${b.block} · ${buyer.name}`.slice(0, 100);
+      await exec('INSERT INTO fin_gsl (GL_id, GSL_code, GSL_name, Description, gsl_user) VALUES (?,?,?,?,?)', [glId, newCode, newName, `File account (transferred from ${b.cust})`.slice(0, 200), p.user], c);
     }
+    await exec('UPDATE bookings SET customer_id = ?, gsl_code = ? WHERE id = ?', [buyer.id, newCode, b.id], c);
+    if (p.previewCode && !p.buyerCode) p.entry = { ...p.entry, lines: p.entry.lines.map((l) => (l.code === p.previewCode ? { ...l, code: newCode } : l)) };
     let feePaymentId: number | null = null;
     if (p.fee > 0) {
       const r = await receivePaymentTx(c, {
@@ -209,11 +249,11 @@ export async function transferFile(p: { bookingId: number; to: NewOwner; fee: nu
       feePaymentId = r.paymentId;
     }
     const { insertId } = await exec(
-      'INSERT INTO booking_transfers (booking_id, from_customer_id, to_customer_id, date, balance_moved, paid_till_date, fee, fee_paid_by, fee_payment_id, notes, done_by_name) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
-      [b.id, b.customer_id, buyer.id, todayIso(), outstanding, paid, round2(p.fee), p.feePaidBy, feePaymentId, p.notes, p.user], c,
+      'INSERT INTO booking_transfers (booking_id, from_customer_id, to_customer_id, from_gsl_code, to_gsl_code, date, balance_moved, paid_till_date, fee, fee_paid_by, fee_payment_id, notes, done_by_name) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      [b.id, b.customer_id, buyer.id, b.gsl_code, newCode, todayIso(), outstanding, paid, round2(p.fee), p.feePaidBy, feePaymentId, p.notes, p.user], c,
     );
-    await log(c, p.user, 'File transferred', `${b.reg_no} · ${b.cust} → ${buyer.name} · fee Rs ${round2(p.fee).toLocaleString('en-US')}`);
-    return { transferId: insertId, feePaymentId };
+    await log(c, p.user, 'File transferred', `${b.reg_no} · ${b.cust} → ${buyer.name} · fee Rs ${round2(p.fee).toLocaleString('en-US')} · new account ${newCode}`);
+    return { transferId: insertId, feePaymentId, newCode };
   });
 }
 
@@ -267,5 +307,50 @@ export async function setPossession(p: { bookingId: number; stage: 'LETTER_ISSUE
       await exec("UPDATE bookings SET possession_stage = 'HANDED_OVER', possession_handover_date = ?, possession_notes = COALESCE(?, possession_notes) WHERE id = ?", [p.date, p.notes, p.bookingId], c);
     }
     await log(c, p.user, p.stage === 'LETTER_ISSUED' ? 'Possession letter issued' : 'Possession handed over', b.reg_no);
+  });
+}
+
+// ───────────────────────── Change the instalment plan (e.g. for a new owner after transfer) ─────────────────────────
+
+/** What a new plan has to cover: everything not yet paid, except the down payment, which always stays as it is. */
+export async function replanInfo(bookingId: number) {
+  const rows = await q<{ id: number; seq: number; kind: string; description: string; due_date: string; amount: number; paid_amount: number }>(
+    "SELECT id, seq, kind, description, DATE_FORMAT(due_date, '%Y-%m-%d') AS due_date, amount, paid_amount FROM installments WHERE booking_id = ? ORDER BY seq", [bookingId]);
+  const keep = rows.filter((r) => r.kind === 'DOWN_PAYMENT' || Number(r.paid_amount) > 0.009);
+  const open = rows.filter((r) => r.kind !== 'DOWN_PAYMENT');
+  const toPlan = round2(open.reduce((a, r) => a + Number(r.amount) - Number(r.paid_amount), 0));
+  const possession = round2(rows.filter((r) => r.kind === 'POSSESSION').reduce((a, r) => a + Number(r.amount) - Number(r.paid_amount), 0));
+  const unpaidMonthly = open.filter((r) => r.kind === 'INSTALLMENT' && Number(r.amount) - Number(r.paid_amount) > 0.009).length;
+  return { rows, keep, toPlan, possession, unpaidMonthly, instDone: keep.filter((r) => r.kind === 'INSTALLMENT').length, halfDone: keep.filter((r) => r.kind === 'HALF_YEARLY').length };
+}
+
+export async function replanBooking(p: { bookingId: number; startDate: string; advance: number; months: number; halfYearly: number; possessionFee: number; installmentOverride: number | null; reason: string | null; user: string }) {
+  const { buildPlan } = await import('./plan');
+  return tx(async (c) => {
+    const b = await one<{ status: string; reg_no: string }>('SELECT status, reg_no FROM bookings WHERE id = ? FOR UPDATE', [p.bookingId], c);
+    if (!b || b.status !== 'APPROVED') throw new Error('Only approved files can get a new plan');
+    const info = await replanInfo(p.bookingId);
+    if (info.toPlan <= 0.009) throw new Error('Nothing is left to pay on this file, so there is nothing to plan');
+    const plan = buildPlan({ plotPrice: info.toPlan, featurePct: 0, discount: 0, developmentCharges: 0, startDate: p.startDate, months: p.months,
+      downPayment: p.advance, halfYearly: p.halfYearly, possessionFee: p.possessionFee, installmentOverride: p.installmentOverride });
+    if (plan.error) throw new Error(plan.error);
+    // Part-paid rows are closed at what was paid; rows with nothing paid are replaced by the new plan
+    for (const r of info.rows) {
+      if (r.kind === 'DOWN_PAYMENT') continue;
+      if (Number(r.paid_amount) > 0.009) {
+        if (Number(r.amount) - Number(r.paid_amount) > 0.009) await exec('UPDATE installments SET amount = paid_amount WHERE id = ?', [r.id], c);
+      } else {
+        await exec('DELETE FROM installments WHERE id = ?', [r.id], c);
+      }
+    }
+    let seq = info.rows.length ? Math.max(...info.keep.map((r) => r.seq), -1) + 1 : 0;
+    let inst = info.instDone, half = info.halfDone;
+    for (const r of plan.rows) {
+      const kind = r.kind === 'DOWN_PAYMENT' ? 'INSTALLMENT' : r.kind; // the original down payment row stays the only DOWN_PAYMENT
+      const description = r.kind === 'DOWN_PAYMENT' ? 'Advance (new plan)' : r.kind === 'INSTALLMENT' ? `Installment # ${++inst}` : r.kind === 'HALF_YEARLY' ? `Half-yearly # ${++half}` : r.description;
+      await exec('INSERT INTO installments (booking_id, seq, kind, description, due_date, amount, paid_amount) VALUES (?,?,?,?,?,?,0)', [p.bookingId, seq++, kind, description, r.dueDate, r.amount], c);
+    }
+    await log(c, p.user, 'Plan changed', `${b.reg_no} · Rs ${info.toPlan.toLocaleString('en-US')} over ${p.months} months from ${p.startDate}${p.reason ? ' · ' + p.reason : ''}`);
+    return { rows: plan.rows.length, toPlan: info.toPlan };
   });
 }

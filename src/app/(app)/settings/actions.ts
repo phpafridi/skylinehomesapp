@@ -188,40 +188,6 @@ async function removeBrandImage__run(fd: FormData) {
 
 const USE_KINDS = ['AMENITY', 'ROAD', 'WASTAGE', 'OTHER'];
 
-async function saveLandProfile__run(fd: FormData) {
-  const user = await requireUser('settings.manage');
-  const p = await currentProject();
-  if (!p) redirect('/setup');
-  const back = (m: string, ok = false) => redirect('/settings?' + (ok ? 'ok=' : 'err=') + encodeURIComponent(m) + '#land');
-  const m: Measures = { marlaSqft: n(fd.get('marla_sqft')), kanalMarla: n(fd.get('kanal_marla')) };
-  if (!(m.marlaSqft >= 100 && m.marlaSqft <= 1000)) back('1 Marla must be between 100 and 1,000 sq ft (e.g. 225 or 272.25)');
-  if (!(m.kanalMarla >= 1 && m.kanalMarla <= 100)) back('Marla in a Kanal must be between 1 and 100 (normally 20)');
-  const value = n(fd.get('land_value'));
-  const unit = isUnit(fd.get('land_unit')) ? (fd.get('land_unit') as AreaUnit) : 'KANAL';
-  const cost = n(fd.get('land_cost'));
-  if (!(value > 0)) back('Total land must be more than 0');
-  if (cost < 0) back('Land cost cannot be negative');
-  let uses: { name: string; kind: string; area: string | number; unit?: string; notes?: string }[] = [];
-  try { uses = JSON.parse(String(fd.get('uses') || '[]')); } catch { back('Could not read the land uses'); }
-  const clean = uses.filter((u) => String(u.name || '').trim()).map((u) => {
-    const v = Number(String(u.area || 0).replace(/,/g, '')) || 0;
-    const un: AreaUnit = isUnit(u.unit) ? u.unit : 'KANAL';
-    return { name: String(u.name).trim().slice(0, 80), kind: USE_KINDS.includes(u.kind) ? u.kind : 'OTHER', value: v, unit: un,
-      kanal: toMarla(v, un, m) / m.kanalMarla, notes: String(u.notes || '').trim().slice(0, 255) || null };
-  });
-  if (clean.some((u) => u.value < 0)) back('An area cannot be negative');
-  const totalKanal = toMarla(value, unit, m) / m.kanalMarla;
-  await tx(async (c) => {
-    await exec('UPDATE projects SET marla_sqft = ?, kanal_marla = ?, land_area_value = ?, land_area_unit = ?, total_area_kanal = ?, land_cost = ? WHERE id = ?',
-      [m.marlaSqft, m.kanalMarla, value, unit, Math.round(totalKanal * 100) / 100, cost, p!.id], c);
-    await exec('DELETE FROM project_land_uses WHERE project_id = ?', [p!.id], c);
-    for (const u of clean) await exec('INSERT INTO project_land_uses (project_id, name, kind, area_kanal, area_value, area_unit, notes) VALUES (?,?,?,?,?,?,?)',
-      [p!.id, u.name, u.kind, Math.round(u.kanal * 100) / 100, u.value, u.unit, u.notes], c);
-  });
-  await logActivity(user.name, 'Land profile saved', `${value} ${unit} · 1 Marla = ${m.marlaSqft} sq ft · cost Rs ${cost.toLocaleString('en-US')} · ${clean.length} land uses`);
-  back('Land profile saved', true);
-}
-
 async function saveBlockCodes__run(fd: FormData) {
   const user = await requireUser('settings.manage');
   const p = await currentProject();
@@ -270,9 +236,6 @@ export async function uploadBrandImage(...args: Parameters<typeof uploadBrandIma
 }
 export async function removeBrandImage(...args: Parameters<typeof removeBrandImage__run>) {
   return audited('removeBrandImage', removeBrandImage__run, args);
-}
-export async function saveLandProfile(...args: Parameters<typeof saveLandProfile__run>) {
-  return audited('saveLandProfile', saveLandProfile__run, args);
 }
 export async function saveBlockCodes(...args: Parameters<typeof saveBlockCodes__run>) {
   return audited('saveBlockCodes', saveBlockCodes__run, args);

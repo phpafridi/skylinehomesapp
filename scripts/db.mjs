@@ -66,6 +66,8 @@ const SIGNS = {
   '009': "SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'plot_reservations'",
   '010': "SELECT COUNT(*) AS n FROM roles WHERE name = 'Manager' AND permissions LIKE '%customers.edit%'",
   '011': "SELECT COUNT(*) AS n FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'projects' AND column_name = 'marla_sqft'",
+  '012': "SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'land_purchases'",
+  '013': "SELECT COUNT(*) AS n FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'booking_transfers' AND column_name = 'to_gsl_code'",
 };
 async function ensureLog() {
   await c.query('CREATE TABLE IF NOT EXISTS schema_migrations (name VARCHAR(120) PRIMARY KEY, applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, applied_by VARCHAR(60) NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');

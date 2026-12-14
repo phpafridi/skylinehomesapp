@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import { getTheme, themeCss } from '@/lib/theme';
 
@@ -6,7 +6,12 @@ export const dynamic = 'force-dynamic';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTheme();
-  return { title: 'Skyline Homes – Society Manager', icons: { icon: `/brand/icon?v=${t.version}` }, themeColor: t.color } as Metadata;
+  return { title: 'Skyline Homes – Society Manager', icons: { icon: `/brand/icon?v=${t.version}` } };
+}
+
+export async function generateViewport(): Promise<Viewport> {
+  const t = await getTheme();
+  return { themeColor: t.color };
 }
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {

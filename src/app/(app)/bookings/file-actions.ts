@@ -2,11 +2,13 @@
 import { audited } from '@/lib/audit';
 import { redirect } from 'next/navigation';
 import { requireUser } from '@/lib/auth';
-import { cancelFile, payRefund, setPossession, transferFile } from '@/lib/files';
+import { cancelFile, payRefund, replanBooking, setPossession, transferFile } from '@/lib/files';
+import { can } from '@/lib/auth';
 import { n, toIso } from '@/lib/format';
 import { readEntry } from '@/lib/entries';
-import { fileInfo, suggestCancel, suggestReceipt, suggestRefund } from '@/lib/suggest-server';
-import { receiptLabel } from '@/lib/suggest';
+import { cashCode, fileInfo, suggestCancel, suggestRefund } from '@/lib/suggest-server';
+import { receiptEntry, receiptLabel } from '@/lib/suggest';
+
 
 const go = (path: string, msg: { err?: string; ok?: string }): never =>
   redirect(path + (path.includes('?') ? '&' : '?') + (msg.err ? 'err=' + encodeURIComponent(msg.err) : 'ok=' + encodeURIComponent(msg.ok!)));
@@ -53,14 +55,21 @@ async function transferAction__run(fd: FormData) {
   const user = await requireUser('files.transfer');
   const id = Number(fd.get('id'));
   let transferId = 0;
+  const changePlan = fd.get('plan') === 'change';
+  const linkBuyer = fd.get('buyer_gsl') === 'link';
+  const buyerCode = linkBuyer ? Number(fd.get('buyer_gsl_code') || 0) || null : null;
+  if (linkBuyer && !buyerCode) go(`/bookings/${id}/transfer`, { err: "Pick the buyer's account (GSL) from the list, or choose Create new GSL" });
+  const previewCode = linkBuyer ? null : Number(fd.get('new_gsl_preview') || 0) || null;
   try {
     const fee = n(fd.get('fee'));
     const mode = String(fd.get('mode') || 'CASH') as 'CASH';
     const bank = Number(fd.get('bank_gsl') || 0) || null;
     const f = await fileInfo(id);
-    const entry = readEntry(fd, user, await suggestReceipt(id, { amount: fee, mode, bank, adj: null, label: receiptLabel(f?.reg_no || '', 'transfer', mode) }));
+    // The fee is credited to the buyer's new account (shown on the form as previewCode, created on transfer)
+    const suggestion = receiptEntry({ amount: fee, mode, cash: await cashCode(), bank, adj: null, file: buyerCode ?? previewCode, label: receiptLabel(f?.reg_no || '', 'transfer', mode) });
+    const entry = readEntry(fd, user, suggestion);
     const r = await transferFile({
-      entry: fee > 0 ? entry : { post: false, lines: [] }, renameAccount: fd.get('rename_account') === 'on',
+      entry: fee > 0 ? entry : { post: false, lines: [] }, previewCode, buyerCode,
       bookingId: id,
       to: { name: String(fd.get('name') || ''), fatherName: s(fd, 'father_name'), cnic: String(fd.get('cnic') || ''), phone1: s(fd, 'phone1'), address: s(fd, 'address'), kinName: s(fd, 'kin_name'), kinRelation: s(fd, 'kin_relation'), kinCnic: s(fd, 'kin_cnic') },
       fee, feePaidBy: 'BUYER', mode, // the transfer fee is always paid by the new owner
@@ -70,7 +79,30 @@ async function transferAction__run(fd: FormData) {
   } catch (e) {
     go(`/bookings/${id}/transfer`, { err: (e as Error).message });
   }
+  if (changePlan && canPlan(user)) redirect(`/bookings/${id}/plan?transfer=${transferId}&ok=` + encodeURIComponent('File transferred. Now set the new plan for the buyer.'));
   redirect(`/print/transfer/${transferId}?new=1`);
+}
+
+const canPlan = (user: Parameters<typeof can>[0]) => can(user, 'files.transfer') || can(user, 'bookings.price');
+
+async function replanAction__run(fd: FormData) {
+  const user = await requireUser();
+  const id = Number(fd.get('id'));
+  const transfer = Number(fd.get('transfer') || 0);
+  const back = `/bookings/${id}/plan${transfer ? `?transfer=${transfer}` : ''}`;
+  if (!canPlan(user)) go(back, { err: 'Your role cannot change the plan' });
+  const startDate = toIso(String(fd.get('start_date') || ''));
+  if (!startDate) go(back + (back.includes('?') ? '&' : '?') + 'f=start_date', { err: 'Enter a valid start date' });
+  try {
+    await replanBooking({
+      bookingId: id, startDate: startDate!, advance: n(fd.get('advance')), months: Math.floor(n(fd.get('months'))), halfYearly: n(fd.get('half_yearly')),
+      possessionFee: n(fd.get('possession_fee')), installmentOverride: n(fd.get('installment')) || null, reason: s(fd, 'reason'), user: user.username,
+    });
+  } catch (e) {
+    go(back, { err: (e as Error).message });
+  }
+  if (transfer) redirect(`/print/transfer/${transfer}?new=1`);
+  go(`/bookings/${id}`, { ok: 'New plan saved' });
 }
 
 async function possessionAction__run(fd: FormData) {
@@ -89,31 +121,38 @@ async function possessionAction__run(fd: FormData) {
 }
 
 // ───────── File account (GSL): linked or created by the user ─────────
+// Where to return after linking: the booking page, or one of its own sub-pages (e.g. transfer)
+const backOf = (fd: FormData, id: number) => {
+  const b = String(fd.get('back') || '');
+  return b === `/bookings/${id}` || b.startsWith(`/bookings/${id}/`) || b.startsWith(`/bookings/${id}?`) ? b.replace(/[?&](ok|err|f)=[^&]*/g, '') : `/bookings/${id}`;
+};
+
 async function linkFileAccount__run(fd: FormData) {
   await requireUser('acc.vouchers');
   const id = Number(fd.get('id'));
+  const back = backOf(fd, id);
   const code = Number(fd.get('gsl_code') || 0);
-  if (!code) go(`/bookings/${id}`, { err: 'Pick an account from the list' });
+  if (!code) go(back, { err: 'Pick an account from the list' });
   const { one, exec } = await import('@/lib/db');
-  if (!(await one('SELECT GSL_ID FROM fin_gsl WHERE GSL_code = ?', [code]))) go(`/bookings/${id}`, { err: 'Account not found' });
+  if (!(await one('SELECT GSL_ID FROM fin_gsl WHERE GSL_code = ?', [code]))) go(back, { err: 'Account not found' });
   await exec('UPDATE bookings SET gsl_code = ? WHERE id = ?', [code, id]);
-  go(`/bookings/${id}`, { ok: `File linked to account ${code}` });
+  go(back, { ok: `File linked to account ${code}` });
 }
 
 async function createFileAccount__run(fd: FormData) {
   const user = await requireUser('acc.coa');
   const id = Number(fd.get('id'));
+  const back = backOf(fd, id);
   const glId = Number(fd.get('gl_id'));
   const name = String(fd.get('name') || '').trim();
-  if (!name) go(`/bookings/${id}`, { err: 'Account name is required' });
-  const { one, exec } = await import('@/lib/db');
+  if (!name) go(back, { err: 'Account name is required' });
+  const { exec } = await import('@/lib/db');
   const { nextGslCode } = await import('@/lib/accounts');
   const code = await nextGslCode(glId);
-  if (!code) go(`/bookings/${id}`, { err: 'That GL is full or not found' });
+  if (!code) go(back, { err: 'That GL is full or not found' });
   await exec('INSERT INTO fin_gsl (GL_id, GSL_code, GSL_name, Description, gsl_user) VALUES (?,?,?,?,?)', [glId, code, name.slice(0, 100), 'File account', user.username]);
   await exec('UPDATE bookings SET gsl_code = ? WHERE id = ?', [code, id]);
-  void one;
-  go(`/bookings/${id}`, { ok: `Account ${code} · ${name} created and linked to this file` });
+  go(back, { ok: `Account ${code} · ${name} created and linked to this file` });
 }
 
 // Every action is written to the audit log (who, what was entered, result)
@@ -125,6 +164,9 @@ export async function refundAction(...args: Parameters<typeof refundAction__run>
 }
 export async function transferAction(...args: Parameters<typeof transferAction__run>) {
   return audited('transferAction', transferAction__run, args);
+}
+export async function replanAction(...args: Parameters<typeof replanAction__run>) {
+  return audited('replanAction', replanAction__run, args);
 }
 export async function possessionAction(...args: Parameters<typeof possessionAction__run>) {
   return audited('possessionAction', possessionAction__run, args);

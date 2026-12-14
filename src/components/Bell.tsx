@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-type Note = { key: string; kind: 'booking' | 'payment' | 'voucher' | 'deleted' | 'admin'; title: string; message: string; who: string; at: string; href: string | null; unread: boolean };
+type Note = { key: string; kind: 'booking' | 'payment' | 'voucher' | 'deleted' | 'admin'; title: string; message: string; who: string; at: string; href: string | null; unread: boolean; mine?: boolean };
 
 const KIND: Record<Note['kind'], { label: string; dot: string }> = {
   booking: { label: 'Bookings', dot: 'bg-[#2E90FA]' },
@@ -88,7 +88,7 @@ export default function Bell() {
                   <div className="min-w-0 grow">
                     <div className="flex justify-between gap-2"><b className="text-sm">{n.title}</b><span className="text-[11px] muted whitespace-nowrap">{ago(n.at)}</span></div>
                     {n.message && <div className="text-xs text-[#475467] break-words">{n.message}</div>}
-                    <div className="text-[11px] muted mt-0.5">by {n.who}</div>
+                    <div className="text-[11px] muted mt-0.5">by {n.mine ? 'you' : n.who}</div>
                   </div>
                   {n.unread && <span className="mt-1.5 w-2 h-2 rounded-full bg-brand shrink-0" aria-label="new" />}
                 </div>

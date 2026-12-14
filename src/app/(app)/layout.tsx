@@ -38,6 +38,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       title: 'Society',
       items: [
         { href: '/dashboard', label: 'Dashboard', icon: 'dash', show: true },
+        { href: '/society', label: 'Society profile', icon: 'map', show: canAny(user, 'settings.manage', 'reports.view') },
         { href: '/plots', label: 'Plots', icon: 'plots', show: can(user, 'plots.view') },
         { href: '/bookings/new', label: 'New booking', icon: 'plus', show: can(user, 'bookings.create') },
         { href: '/bookings', label: 'Bookings', icon: 'list', show: can(user, 'customers.view'), badge: can(user, 'bookings.approve') ? N(c?.bk) : 0, exact: true },
