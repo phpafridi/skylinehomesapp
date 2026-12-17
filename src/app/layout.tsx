@@ -17,12 +17,14 @@ export async function generateViewport(): Promise<Viewport> {
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const t = await getTheme();
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Nastaliq+Urdu&display=swap" rel="stylesheet" />
         {/* theme colours chosen in Project settings → Theme (values are checked hex colours) */}
         <style>{themeCss(t)}</style>
+        {/* hidden sidebar (full screen) is remembered in this browser; set before the page draws so it does not flash */}
+        <script dangerouslySetInnerHTML={{ __html: "try{if(localStorage.getItem('skyline-nav')==='hidden')document.documentElement.dataset.nav='hidden'}catch(e){}" }} />
       </head>
       <body>{children}</body>
     </html>

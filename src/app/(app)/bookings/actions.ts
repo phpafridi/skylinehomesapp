@@ -1,4 +1,5 @@
 'use server';
+import { readPhoto, savePhoto } from '@/lib/photos';
 import { audited } from '@/lib/audit';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
@@ -76,6 +77,8 @@ async function createBooking__run(_: unknown, fd: FormData): Promise<{ error: st
   const start = toIso(d.startDate);
   if (!start) return { error: 'Start date is not valid' };
   if (d.discount > 0 && !can(user, 'discounts.give')) return { error: 'Your role cannot give discounts' };
+  let photo: Awaited<ReturnType<typeof readPhoto>> = null;
+  try { photo = await readPhoto(fd.get('photo')); } catch (e) { return { error: (e as Error).message }; }
 
   let result: { id: number; regNo: string };
   try {
@@ -127,6 +130,7 @@ async function createBooking__run(_: unknown, fd: FormData): Promise<{ error: st
       } else {
         customerId = (await exec(`INSERT INTO customers (name, father_name, gender, age, phone1, phone2, address, address2, kin_name, kin_father, kin_cnic, kin_relation, kin_phone, cnic) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, [...vals, cnic], c)).insertId;
       }
+      if (photo) await savePhoto(customerId, photo, c);
       const regNo = await nextRegNo(c, project, plot.block_id);
       const installment = plan.rows.find((r) => r.kind === 'INSTALLMENT')?.amount ?? 0;
       const { insertId } = await exec(

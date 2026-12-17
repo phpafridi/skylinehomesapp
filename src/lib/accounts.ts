@@ -32,7 +32,8 @@ export type Gsl = { GSL_code: number; GSL_name: string; GL_id: number; GL_name?:
 
 export async function gsl(code: number, conn: Conn = pool): Promise<Gsl | null> {
   return one<Gsl>(
-    'SELECT s.GSL_code, s.GSL_name, s.GL_id, g.GL_name FROM fin_gsl s JOIN fin_gl g ON g.GL_id = s.GL_id WHERE s.GSL_code = ?',
+    // a sub-account is named "Group › Name" (as stored on voucher lines and printed)
+    "SELECT s.GSL_code, LEFT(IF(p.GSL_code IS NULL, s.GSL_name, CONCAT(p.GSL_name, ' › ', s.GSL_name)), 100) AS GSL_name, s.GL_id, g.GL_name FROM fin_gsl s JOIN fin_gl g ON g.GL_id = s.GL_id LEFT JOIN fin_gsl p ON p.GSL_code = s.parent_code WHERE s.GSL_code = ?",
     [code],
     conn,
   );
@@ -95,6 +96,7 @@ export async function addItem(
 ) {
   const acc = await gsl(item.gslCode, conn);
   if (!acc) throw new Error('Account (GSL) not found: ' + item.gslCode);
+  await assertPostable([item.gslCode], conn);
   item = { ...item, dept: item.dept ?? (await glDept(item.gslCode, conn)) };
   const amt = round2(item.amount);
   if (!(amt > 0)) throw new Error('Amount must be more than zero');
@@ -270,4 +272,32 @@ export function dayBefore(iso: string): string {
   const d = new Date(iso + 'T00:00:00Z');
   d.setUTCDate(d.getUTCDate() - 1);
   return d.toISOString().slice(0, 10);
+}
+
+// ───────────── Sub-accounts (GL → GSL → sub-GSL) ─────────────
+
+/** Accounts a voucher line can use: every GSL except groups (a GSL that has sub-accounts). Sub-accounts read "Group › Name". */
+export const POSTABLE_SQL = `SELECT s.GSL_code AS code, IF(p.GSL_code IS NULL, s.GSL_name, CONCAT(p.GSL_name, ' › ', s.GSL_name)) AS name, g.GL_name AS gl
+  FROM fin_gsl s JOIN fin_gl g ON g.GL_id = s.GL_id LEFT JOIN fin_gsl p ON p.GSL_code = s.parent_code
+ WHERE NOT EXISTS (SELECT 1 FROM fin_gsl k WHERE k.parent_code = s.GSL_code)
+ ORDER BY s.GSL_code`;
+
+/** Every GSL for report pickers: groups are marked so their ledger can show all their sub-accounts. */
+export const ALL_ACCOUNTS_SQL = `SELECT s.GSL_code AS code,
+    CASE WHEN EXISTS (SELECT 1 FROM fin_gsl k WHERE k.parent_code = s.GSL_code) THEN CONCAT(s.GSL_name, ' (group)')
+         WHEN p.GSL_code IS NOT NULL THEN CONCAT(p.GSL_name, ' › ', s.GSL_name) ELSE s.GSL_name END AS name, g.GL_name AS gl
+  FROM fin_gsl s JOIN fin_gl g ON g.GL_id = s.GL_id LEFT JOIN fin_gsl p ON p.GSL_code = s.parent_code ORDER BY s.GSL_code`;
+
+/** Voucher lines cannot go to a group account; they go to one of its sub-accounts. */
+export async function assertPostable(codes: number[], conn: Conn = pool) {
+  const list = [...new Set(codes.filter(Boolean))];
+  if (!list.length) return;
+  const groups = await q<{ GSL_code: number; GSL_name: string }>(
+    `SELECT s.GSL_code, s.GSL_name FROM fin_gsl s WHERE s.GSL_code IN (${list.map(() => '?').join(',')}) AND EXISTS (SELECT 1 FROM fin_gsl k WHERE k.parent_code = s.GSL_code)`, list, conn);
+  if (groups.length) throw new Error(`${groups[0].GSL_code} · ${groups[0].GSL_name} is a group with sub-accounts. Pick one of its sub-accounts (GSL) instead.`);
+}
+
+/** Sub-accounts of a group, in code order. */
+export async function subAccounts(parent: number, conn: Conn = pool) {
+  return q<{ GSL_code: number; GSL_name: string }>('SELECT GSL_code, GSL_name FROM fin_gsl WHERE parent_code = ? ORDER BY GSL_code', [parent], conn);
 }

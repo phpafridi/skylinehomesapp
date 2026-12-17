@@ -1,7 +1,7 @@
 import 'server-only';
 import type { PoolConnection } from 'mysql2/promise';
 import { exec, one } from './db';
-import { createVoucher, glDept } from './accounts';
+import { assertPostable, createVoucher, glDept } from './accounts';
 import { can, type SessionUser } from './auth';
 import { totals, voucherTypeFor, type ELine, type Entry } from './suggest';
 
@@ -42,9 +42,10 @@ export async function postEntry(
   if (lines.some((l) => !l.code)) throw new Error('Choose an account for every line of the accounting entry (or untick "Post entry now")');
   const t = totals(lines);
   if (!t.balanced) throw new Error(`Accounting entry is not balanced: Debit ${t.dr.toLocaleString('en-US')} · Credit ${t.cr.toLocaleString('en-US')}`);
+  await assertPostable(lines.map((l) => l.code!), c);
   const names = new Map<number, string>();
   for (const l of lines) {
-    const g = await one<{ GSL_name: string }>('SELECT GSL_name FROM fin_gsl WHERE GSL_code = ?', [l.code], c);
+    const g = await one<{ GSL_name: string }>("SELECT LEFT(IF(p.GSL_code IS NULL, s.GSL_name, CONCAT(p.GSL_name, ' › ', s.GSL_name)), 100) AS GSL_name FROM fin_gsl s LEFT JOIN fin_gsl p ON p.GSL_code = s.parent_code WHERE s.GSL_code = ?", [l.code], c);
     if (!g) throw new Error(`Account ${l.code} does not exist in Charts of Accounts`);
     names.set(l.code!, g.GSL_name);
   }

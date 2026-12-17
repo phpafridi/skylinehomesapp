@@ -6,6 +6,8 @@ import { one, q } from '@/lib/db';
 import { fdate, money } from '@/lib/format';
 import { instStatus } from '@/lib/society';
 import { Badge, Msg, PageHeader } from '@/components/ui';
+import PhotoInput from '@/components/PhotoInput';
+import CnicInput from '@/components/CnicInput';
 
 export default async function CustomerFile({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ edit?: string; err?: string; ok?: string }> }) {
   const user = await requireUser('customers.view');
@@ -13,6 +15,8 @@ export default async function CustomerFile({ params, searchParams }: { params: P
   const id = Number((await params).id);
   const c = await one<Record<string, string | number | null>>('SELECT * FROM customers WHERE id = ?', [id]);
   if (!c) notFound();
+  const ph = await one<{ v: string }>("SELECT DATE_FORMAT(updated_at, '%Y%m%d%H%i%s') AS v FROM customer_photos WHERE customer_id = ?", [id]);
+  const photoUrl = ph ? `/photo/customer/${id}?v=${ph.v}` : null;
   const bookings = await q<{ id: number; reg_no: string; status: string; plot_no: string; block: string; cat: string; total_price: number; created_at: string; gsl_code: number | null }>(
     `SELECT b.id, b.gsl_code, b.reg_no, b.status, p.plot_no, bl.name AS block, pc.name AS cat, b.total_price, b.created_at FROM bookings b
        JOIN plots p ON p.id = b.plot_id JOIN blocks bl ON bl.id = p.block_id JOIN plot_categories pc ON pc.id = p.category_id WHERE b.customer_id = ? ORDER BY b.id DESC`,
@@ -28,18 +32,24 @@ export default async function CustomerFile({ params, searchParams }: { params: P
   const field = (l: string, v: unknown) => <div><div className="text-xs muted">{l}</div><div className="font-medium">{(v as string) || '—'}</div></div>;
   return (
     <>
-      <PageHeader title={String(c.name)} sub={`CNIC ${c.cnic}`} back={{ href: '/customers', label: 'Customers' }}>
-      </PageHeader>
+      <div className="flex items-start gap-4">
+        {photoUrl && <img src={photoUrl} alt={`Photo of ${c.name}`} className="w-[72px] h-[86px] rounded-xl object-cover border border-[#D0D5DD] shrink-0 mt-1" />}
+        <div className="grow min-w-0">
+          <PageHeader title={String(c.name)} sub={`CNIC ${c.cnic}`} back={{ href: '/customers', label: 'Customers' }}>
+          </PageHeader>
+        </div>
+      </div>
       <Msg sp={sp} />
       {can(user, 'customers.edit') && (
         <details className="card-pad" open={!!sp.edit}>
           <summary className="cursor-pointer font-semibold">Edit customer details</summary>
           <form action={updateCustomer} className="flex flex-col gap-4 mt-4">
             <input type="hidden" name="id" value={id} />
+            <PhotoInput current={photoUrl} />
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
               <label className="label">Name *<input name="name" className="input" defaultValue={String(c.name ?? '')} required /></label>
               <label className="label">Father / husband name<input name="father_name" className="input" defaultValue={String(c.father_name ?? '')} /></label>
-              <label className="label">CNIC *<input name="cnic" className="input" defaultValue={String(c.cnic ?? '')} required /></label>
+              <label className="label">CNIC *<CnicInput name="cnic" defaultValue={String(c.cnic ?? '')} required /></label>
               <label className="label">Gender<select name="gender" className="input" defaultValue={String(c.gender ?? 'Male')}><option>Male</option><option>Female</option></select></label>
               <label className="label">Age<input name="age" className="input" inputMode="numeric" defaultValue={c.age ? String(c.age) : ''} /></label>
               <label className="label">Contact 1 *<input name="phone1" className="input" defaultValue={String(c.phone1 ?? '')} required /></label>
@@ -49,7 +59,7 @@ export default async function CustomerFile({ params, searchParams }: { params: P
               <label className="label">Next of kin<input name="kin_name" className="input" defaultValue={String(c.kin_name ?? '')} /></label>
               <label className="label">Kin father name<input name="kin_father" className="input" defaultValue={String(c.kin_father ?? '')} /></label>
               <label className="label">Kin relation<input name="kin_relation" className="input" defaultValue={String(c.kin_relation ?? '')} /></label>
-              <label className="label">Kin CNIC<input name="kin_cnic" className="input" defaultValue={String(c.kin_cnic ?? '')} /></label>
+              <label className="label">Kin CNIC<CnicInput name="kin_cnic" defaultValue={String(c.kin_cnic ?? '')} optional /></label>
               <label className="label">Kin contact<input name="kin_phone" className="input" defaultValue={String(c.kin_phone ?? '')} /></label>
             </div>
             <label className="flex gap-2 items-center text-sm"><input type="checkbox" name="rename_accounts" defaultChecked className="w-4 h-4 accent-brand" />If the name changes, rename this customer’s file accounts too (their history stays)</label>

@@ -2,11 +2,12 @@ import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { canVoucher, requireUser } from '@/lib/auth';
 import { one, q } from '@/lib/db';
-import { bankAccounts, departments, isEditable, isVType } from '@/lib/accounts';
+import { POSTABLE_SQL, bankAccounts, departments, isEditable, isVType } from '@/lib/accounts';
 import { VOUCHER_TYPES, atLabel, money } from '@/lib/format';
 import { Badge, Msg, PageHeader } from '@/components/ui';
 import GslSearch from '@/components/GslSearch';
-import { addVoucherItem, deleteVoucherItem, editVoucherItem, submitVoucher, updateVoucherHeader } from '../../../actions';
+import JvEntryForm from './JvEntryForm';
+import { addJvEntries, addVoucherItem, deleteVoucherItem, editVoucherItem, submitVoucher, updateVoucherHeader } from '../../../actions';
 
 type Line = { chld_vch_id: number; pair_id: number; GSL_code: number; GSL: string; Description: string; Debit: number; Credit: number; Department: number | null; dept: string | null };
 
@@ -37,7 +38,7 @@ export default async function VoucherItems({
     ),
     departments(),
     type === 'BPV' || type === 'BRV' ? bankAccounts() : Promise.resolve([]),
-    q<{ code: number; name: string; gl: string }>('SELECT s.GSL_code AS code, s.GSL_name AS name, g.GL_name AS gl FROM fin_gsl s JOIN fin_gl g ON g.GL_id = s.GL_id ORDER BY s.GSL_code'),
+    q<{ code: number; name: string; gl: string }>(POSTABLE_SQL),
     v.A_T === 'Reopened' ? one<{ request_reason: string; who_requested: string }>('SELECT request_reason, who_requested FROM fin_vch_mas_edit WHERE mas_vch_id = ? ORDER BY request_id DESC LIMIT 1', [id]) : Promise.resolve(null),
   ]);
   const td = lines.reduce((a, l) => a + Number(l.Debit), 0);
@@ -71,7 +72,17 @@ export default async function VoucherItems({
         </form>
       )}
 
-      {editable && (
+      {editable && type === 'JV' && (
+        <form key={lines.length} action={addJvEntries} className="card-pad flex flex-col gap-4">
+          <input type="hidden" name="id" value={id} />
+          <input type="hidden" name="page_type" value={type} />
+          <h2>Add entries</h2>
+          <JvEntryForm accounts={gsls} depts={depts} payee={v.Payee || ''} />
+          <p className="text-xs muted">Each time: one credit line and one debit line. Total Debit must equal total Credit before you submit.</p>
+        </form>
+      )}
+
+      {editable && type !== 'JV' && (
         <form key={lines.length} action={addVoucherItem} className="card-pad flex flex-col gap-4">
           <input type="hidden" name="id" value={id} />
           <input type="hidden" name="page_type" value={type} />
@@ -94,13 +105,6 @@ export default async function VoucherItems({
               <select name="department" className="input" defaultValue=""><option value="">Auto (from the account’s GL)</option>{depts.map((d) => <option key={d.Code} value={d.Code}>{d.Department}</option>)}</select>
             </label>
             <label className="label basis-40 grow">Amount<input name="amount" className="input" inputMode="decimal" required /></label>
-            {type === 'JV' && (
-              <fieldset className="flex rounded-[10px] border border-[#D0D5DD] overflow-hidden h-11">
-                <legend className="sr-only">Debit or Credit</legend>
-                <label className="flex items-center gap-2 px-4 text-sm font-semibold cursor-pointer has-[:checked]:bg-brand has-[:checked]:text-white"><input type="radio" name="side" value="Debit" defaultChecked className="sr-only" />Debit</label>
-                <label className="flex items-center gap-2 px-4 text-sm font-semibold cursor-pointer border-l border-[#D0D5DD] has-[:checked]:bg-brand has-[:checked]:text-white"><input type="radio" name="side" value="Credit" className="sr-only" />Credit</label>
-              </fieldset>
-            )}
             <button className="btn btn-primary">+ Add item</button>
           </div>
           <p className="text-xs muted">
@@ -108,7 +112,6 @@ export default async function VoucherItems({
             {type === 'CRV' && 'Each item: Credit the account, Debit Cash in Hand automatically.'}
             {type === 'BPV' && 'Each item: Debit the account, Credit the selected bank automatically.'}
             {type === 'BRV' && 'Each item: Credit the account, Debit the selected bank automatically.'}
-            {type === 'JV' && 'Add each line as Debit or Credit. Total Debit must equal total Credit.'}
           </p>
         </form>
       )}

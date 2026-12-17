@@ -78,6 +78,7 @@ function restoreTyped() {
     if (old && old.value && !el.value) {
       const proto = Object.getPrototypeOf(el);
       Object.getOwnPropertyDescriptor(proto, 'value')?.set?.call(el, old.value);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
     }
   }
   lastForm = form;

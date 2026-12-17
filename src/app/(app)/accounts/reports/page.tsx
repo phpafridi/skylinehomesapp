@@ -1,5 +1,6 @@
 import { requireUser } from '@/lib/auth';
 import { q } from '@/lib/db';
+import { ALL_ACCOUNTS_SQL } from '@/lib/accounts';
 import { todayIso } from '@/lib/format';
 import GslSearch from '@/components/GslSearch';
 import { PageHeader } from '@/components/ui';
@@ -21,7 +22,7 @@ export default async function FinanceReports() {
   const [gls, depts, gsls] = await Promise.all([
     q<{ GL_id: number; GL_name: string; rang_start: number }>('SELECT GL_id, GL_name, rang_start FROM fin_gl ORDER BY rang_start'),
     q<{ Code: number; Department: string }>('SELECT * FROM fin_dept ORDER BY Department'),
-    q<{ code: number; name: string; gl: string }>('SELECT s.GSL_code AS code, s.GSL_name AS name, g.GL_name AS gl FROM fin_gsl s JOIN fin_gl g ON g.GL_id = s.GL_id ORDER BY s.GSL_code'),
+    q<{ code: number; name: string; gl: string }>(ALL_ACCOUNTS_SQL),
   ]);
   return (
     <>

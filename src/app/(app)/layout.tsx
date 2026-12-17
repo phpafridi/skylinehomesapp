@@ -1,3 +1,4 @@
+import { NavHide, NavShow } from '@/components/NavToggle';
 import { Suspense } from 'react';
 import BrandMark from '@/components/BrandMark';
 import Bell from '@/components/Bell';
@@ -80,7 +81,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   return (
     <div className="min-h-screen flex flex-wrap">
-      <nav className="no-print basis-[256px] grow max-w-[256px] max-md:max-w-none bg-brand-night px-3 py-4 flex flex-col gap-0.5 md:min-h-screen">
+      <nav id="app-nav" className="no-print basis-[256px] grow max-w-[256px] max-md:max-w-none bg-brand-night px-3 py-4 flex flex-col gap-0.5 md:min-h-screen">
         <div className="flex items-center gap-2.5 px-2 pb-3">
           <BrandMark name={project?.name || 'Skyline Homes'} />
           <div className="min-w-0">
@@ -96,7 +97,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               <div className="text-xs text-white/60">Society Manager</div>
             )}
           </div>
-          <div className="ml-auto"><Bell /></div>
+          <div className="ml-auto flex items-center gap-0.5"><Bell /><span className="max-md:hidden"><NavHide /></span></div>
         </div>
         {can(user, 'customers.view') && (
           <form action="/customers" className="px-1 pb-2">
@@ -124,7 +125,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <form action={logout} className="ml-auto"><button className="text-xs text-gold font-semibold">Log out</button></form>
         </div>
       </nav>
-      <main className="grow basis-[560px] min-w-0 p-6 md:p-8 flex flex-col gap-5">{children}</main>
+      <NavShow />
+      <main id="app-main" className="grow basis-[560px] min-w-0 p-6 md:p-8 flex flex-col gap-5">{children}</main>
       <Suspense><UrlErrorFocus /></Suspense>
     </div>
   );

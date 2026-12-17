@@ -11,6 +11,7 @@ import PlanChoice from './PlanChoice';
 import { fileGlId } from '@/lib/files';
 import { nextGslCode } from '@/lib/accounts';
 import { transferAction } from '../../file-actions';
+import CnicInput from '@/components/CnicInput';
 
 export default async function TransferFile({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ err?: string }> }) {
   const user = await requireUser('files.transfer');
@@ -45,14 +46,14 @@ export default async function TransferFile({ params, searchParams }: { params: P
             <div className="grid sm:grid-cols-2 gap-3">
               <label className="label">Name *<input name="name" className="input" required /></label>
               <label className="label">Father / husband name<input name="father_name" className="input" /></label>
-              <label className="label">CNIC * <span className="font-normal muted">(if already a customer, their record is used)</span><input name="cnic" className="input" required inputMode="numeric" placeholder="17301-1234567-1" /></label>
+              <label className="label">CNIC * <span className="font-normal muted">(if already a customer, their record is used)</span><CnicInput name="cnic" required /></label>
               <label className="label">Contact<input name="phone1" className="input" inputMode="tel" /></label>
             </div>
             <label className="label">Address<input name="address" className="input" /></label>
             <div className="grid sm:grid-cols-3 gap-3">
               <label className="label">Next of kin<input name="kin_name" className="input" /></label>
               <label className="label">Relation<input name="kin_relation" className="input" /></label>
-              <label className="label">Kin CNIC<input name="kin_cnic" className="input" /></label>
+              <label className="label">Kin CNIC<CnicInput name="kin_cnic" optional /></label>
             </div>
             <label className="label">Notes<input name="notes" className="input" /></label>
           </section>

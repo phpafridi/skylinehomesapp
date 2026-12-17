@@ -35,7 +35,7 @@ export const pool: Pool = global.__skylinePool ?? createPool();
 if (process.env.NODE_ENV !== 'production') global.__skylinePool = pool;
 
 type Conn = Pool | PoolConnection;
-export type Params = (string | number | null | boolean | Date)[];
+export type Params = (string | number | null | boolean | Date | Buffer)[];
 
 /** SELECT → rows. Always use ? placeholders, never string concatenation. */
 export async function q<T = Record<string, unknown>>(sql: string, params: Params = [], conn: Conn = pool): Promise<T[]> {

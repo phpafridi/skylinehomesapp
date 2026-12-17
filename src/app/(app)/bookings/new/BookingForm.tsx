@@ -1,9 +1,11 @@
 'use client';
+import PhotoInput from '@/components/PhotoInput';
 import ErrorFocus from '@/components/ErrorFocus';
 import { useActionState, useMemo, useState } from 'react';
 import { amountUnit, buildPlan, roundTo } from '@/lib/plan';
 import { fdate, money, todayIso } from '@/lib/format';
 import { createBooking } from '../actions';
+import { CnicCount } from '@/components/CnicInput';
 
 export type PlotOpt = { id: number; plot_no: string; street: string | null; type: string; block: string; phase: string; block_id: number; cat: string; category_id: number; size_marla: number; base_price: number; dev: number; feature_id: number | null; res_id: number | null; res_name: string | null; res_until: string | null };
 export type FeatOpt = { id: number; name: string; charge_pct: number };
@@ -81,10 +83,11 @@ export default function BookingForm({ plots, features, agents, canDiscount, poss
         {state.error && <div className="alert-err">{state.error}</div>}<ErrorFocus message={state.error} nonce={state} />
         <section className="card-pad flex flex-col gap-4">
           <h2>1 · Customer <span className="font-normal muted text-sm">(Application & Membership form)</span></h2>
+          <PhotoInput />
           <div className="grid sm:grid-cols-2 gap-3">
             <label className="label">Customer name *<input className="input" value={c.name} onChange={set('name')} placeholder="Mr. Shams ur Rahman" /></label>
             <label className="label">Father / husband name<input className="input" value={c.fatherName} onChange={set('fatherName')} /></label>
-            <label className="label">CNIC # *<input className="input" value={c.cnic} onChange={set('cnic')} placeholder="17301-7518725-5" inputMode="numeric" /></label>
+            <label className="label">CNIC # *<input className="input" value={c.cnic} onChange={set('cnic')} placeholder="17301-7518725-5" inputMode="numeric" /><CnicCount value={c.cnic} /></label>
             <div className="grid grid-cols-2 gap-3">
               <label className="label">Gender<select className="input" value={c.gender} onChange={set('gender')}><option>Male</option><option>Female</option></select></label>
               <label className="label">Age<input className="input" value={c.age} onChange={set('age')} inputMode="numeric" /></label>
@@ -99,7 +102,7 @@ export default function BookingForm({ plots, features, agents, canDiscount, poss
             <label className="label">Next of kin<input className="input" value={c.kinName} onChange={set('kinName')} /></label>
             <label className="label">Kin father / husband<input className="input" value={c.kinFather} onChange={set('kinFather')} /></label>
             <label className="label">Relation<select className="input" value={c.kinRelation} onChange={set('kinRelation')}>{['Brother', 'Sister', 'Father', 'Mother', 'Wife', 'Husband', 'Son', 'Daughter', 'Other'].map((r) => <option key={r}>{r}</option>)}</select></label>
-            <label className="label">Kin CNIC<input className="input" value={c.kinCnic} onChange={set('kinCnic')} inputMode="numeric" /></label>
+            <label className="label">Kin CNIC<input className="input" value={c.kinCnic} onChange={set('kinCnic')} inputMode="numeric" /><CnicCount value={c.kinCnic} optional /></label>
             <label className="label">Kin contact<input className="input" value={c.kinPhone} onChange={set('kinPhone')} inputMode="tel" /></label>
           </div>
         </section>

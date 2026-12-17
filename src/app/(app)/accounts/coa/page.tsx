@@ -1,12 +1,13 @@
 import Link from 'next/link';
 import { requireUser } from '@/lib/auth';
 import { q } from '@/lib/db';
-import { nextGslCode } from '@/lib/accounts';
+import { RANGE, SYS, nextGslCode } from '@/lib/accounts';
 import { Msg, PageHeader } from '@/components/ui';
+import GroupToggle from '@/components/GroupToggle';
 import { addDepartment, addGl, addGsl, renameDepartment, renameGl, renameGsl, setGlDepartment } from '../actions';
 
 type SP = { err?: string; ok?: string; gl?: string; q?: string; new_gl?: string; depts?: string };
-type Gsl = { GSL_code: number; GSL_name: string; GL_id: number; GL_name: string; bal: number | null };
+type Gsl = { GSL_code: number; GSL_name: string; GL_id: number; GL_name: string; bal: number | null; parent_code: number | null; parent_name?: string | null };
 
 const HINTS: Record<number, string> = {
   2000000: 'Your bank accounts (one per bank account)',
@@ -33,8 +34,15 @@ export default async function Coa({ searchParams }: { searchParams: Promise<SP> 
   const search = (sp.q || '').trim();
   const balSql = `(SELECT SUM(c.Debit - c.Credit) FROM fin_vch_chld c JOIN fin_vch_mas m ON m.mas_vch_id = c.mas_vch_id WHERE m.A_T = 'Yes' AND c.GSL_code = s.GSL_code)`;
   const gsls = search
-    ? await q<Gsl>(`SELECT s.GSL_code, s.GSL_name, s.GL_id, g.GL_name, ${balSql} AS bal FROM fin_gsl s JOIN fin_gl g ON g.GL_id = s.GL_id WHERE s.GSL_name LIKE ? OR s.GSL_code LIKE ? ORDER BY s.GSL_code LIMIT 200`, [`%${search}%`, `%${search}%`])
-    : gl ? await q<Gsl>(`SELECT s.GSL_code, s.GSL_name, s.GL_id, ? AS GL_name, ${balSql} AS bal FROM fin_gsl s WHERE s.GL_id = ? ORDER BY s.GSL_code`, [gl.GL_name, gl.GL_id]) : [];
+    ? await q<Gsl>(`SELECT s.GSL_code, s.GSL_name, s.GL_id, s.parent_code, p.GSL_name AS parent_name, g.GL_name, ${balSql} AS bal FROM fin_gsl s JOIN fin_gl g ON g.GL_id = s.GL_id LEFT JOIN fin_gsl p ON p.GSL_code = s.parent_code WHERE s.GSL_name LIKE ? OR s.GSL_code LIKE ? ORDER BY s.GSL_code LIMIT 200`, [`%${search}%`, `%${search}%`])
+    : gl ? await q<Gsl>(`SELECT s.GSL_code, s.GSL_name, s.GL_id, s.parent_code, ? AS GL_name, ${balSql} AS bal FROM fin_gsl s WHERE s.GL_id = ? ORDER BY s.GSL_code`, [gl.GL_name, gl.GL_id]) : [];
+  // Accounts the app posts to by itself stay plain accounts (no sub-accounts)
+  const fixed = new Set<number>(gl ? [
+    ...Object.values(SYS),
+    ...(await q<{ c: number }>('SELECT DISTINCT gsl_code AS c FROM bookings WHERE gsl_code BETWEEN ? AND ?', [gl.rang_start, gl.rang_end])).map((x) => x.c),
+    ...(await q<{ c: number }>('SELECT DISTINCT gsl_code AS c FROM agents WHERE gsl_code BETWEEN ? AND ?', [gl.rang_start, gl.rang_end])).map((x) => x.c),
+  ] : []);
+  const cashOrBank = gl ? (gl.rang_start >= RANGE.bank[0] && gl.rang_end <= RANGE.bank[1]) || (gl.rang_start >= RANGE.cash[0] && gl.rang_end <= RANGE.cash[1]) : false;
   const nextCode = gl ? await nextGslCode(gl.GL_id) : null;
   const glMain = gl ? mains.find((m) => m.ma_id === gl.ma_id) : null;
   const nextGlStart = newGlMain ? Math.ceil(((Math.max(newGlMain.rang_start, ...gls.filter((g) => g.ma_id === newGlMain.ma_id).map((g) => g.rang_end))) + 1) / 1000) * 1000 : 0;
@@ -43,7 +51,7 @@ export default async function Coa({ searchParams }: { searchParams: Promise<SP> 
 
   return (
     <>
-      <PageHeader title="Chart of Accounts" sub="Three levels, like folders: Main account → GL (group) → GSL (account). Vouchers use GSL accounts." />
+      <PageHeader title="Chart of Accounts" sub="Like folders: Main account → GL (group) → GSL (account) → sub-account. Vouchers use GSL accounts and sub-accounts." />
       <Msg sp={sp} />
       <div className="flex flex-wrap gap-5 items-start">
         {/* ── left: the tree ── */}
@@ -100,6 +108,12 @@ export default async function Coa({ searchParams }: { searchParams: Promise<SP> 
                 <h2 className="text-sm">Add GSL (account) to this GL</h2>
                 <div className="flex gap-2 flex-wrap">
                   <input name="name" className="input basis-60 grow" required placeholder="Account name, e.g. Meezan Bank A/C 0102" aria-label="Account name" />
+                  {!cashOrBank && gsls.some((x) => !x.parent_code && !fixed.has(x.GSL_code)) && (
+                    <select name="parent_code" className="input basis-48 grow" defaultValue="" aria-label="Under account">
+                      <option value="">Directly in this GL</option>
+                      {gsls.filter((x) => !x.parent_code && !fixed.has(x.GSL_code)).map((x) => <option key={x.GSL_code} value={x.GSL_code}>Sub-account of {x.GSL_code} · {x.GSL_name}</option>)}
+                    </select>
+                  )}
                   <button className="btn btn-primary">Add GSL</button>
                 </div>
                 <details className="text-xs">
@@ -110,14 +124,14 @@ export default async function Coa({ searchParams }: { searchParams: Promise<SP> 
                   </div>
                 </details>
               </form>
-              <AccountTable rows={gsls} search={false} balText={balText} />
+              <AccountTable rows={gsls} search={false} balText={balText} canSub={(c) => !cashOrBank && !fixed.has(c)} />
             </section>
           )}
 
           {search && (
             <section className="card overflow-hidden">
               <div className="p-4 border-b border-[#E4E7EC] flex justify-between items-center"><h2>Results for “{search}”</h2><Link href="/accounts/coa" className="btn btn-sm">Clear</Link></div>
-              <AccountTable rows={gsls} search balText={balText} />
+              <AccountTable rows={gsls} search balText={balText} canSub={() => false} />
             </section>
           )}
 
@@ -191,32 +205,61 @@ export default async function Coa({ searchParams }: { searchParams: Promise<SP> 
   );
 }
 
-function AccountTable({ rows, search, balText }: { rows: Gsl[]; search: boolean; balText: (b: number | null) => string }) {
+function AccountTable({ rows, search, balText, canSub }: { rows: Gsl[]; search: boolean; balText: (b: number | null) => string; canSub: (code: number) => boolean }) {
+  // Groups first, each followed by its sub-accounts (search results stay in code order)
+  const kids = (c: number) => rows.filter((r) => r.parent_code === c);
+  const ordered = search ? rows : rows.filter((r) => !r.parent_code || !rows.some((p) => p.GSL_code === r.parent_code)).flatMap((r) => [r, ...kids(r.GSL_code)]);
   return (
     <div className="overflow-x-auto">
       <table className="tbl">
         <thead><tr><th>Code</th><th>Account (GSL)</th>{search && <th>GL</th>}<th className="num">Balance</th><th></th></tr></thead>
         <tbody>
-          {rows.map((s) => (
-            <tr key={s.GSL_code}>
-              <td className="tabular-nums font-semibold">{s.GSL_code}</td>
-              <td>{s.GSL_name}</td>
-              {search && <td><Link href={`/accounts/coa?gl=${s.GL_id}`} className="link">{s.GL_name}</Link></td>}
-              <td className="num whitespace-nowrap">{balText(s.bal)}</td>
-              <td className="text-right whitespace-nowrap">
-                <Link href={`/accounts/reports/view?r=ledger&gsl=${s.GSL_code}`} className="btn btn-sm">Ledger</Link>
-                <details className="relative inline-block ml-1.5">
-                  <summary className="btn btn-sm list-none">Rename</summary>
-                  <form action={renameGsl} className="absolute right-0 z-10 mt-1 w-80 card p-3 flex gap-2 shadow-lg">
-                    <input type="hidden" name="code" value={s.GSL_code} />
-                    <input type="hidden" name="gl_id" value={s.GL_id} />
-                    <input name="name" className="input-sm" defaultValue={s.GSL_name} aria-label="Account name" />
-                    <button className="btn btn-sm btn-primary">Save</button>
-                  </form>
-                </details>
-              </td>
-            </tr>
-          ))}
+          {ordered.map((s) => {
+            const sub = kids(s.GSL_code);
+            const isGroup = sub.length > 0;
+            const isChild = !!s.parent_code && !search;
+            const bal = isGroup ? Number(s.bal || 0) + sub.reduce((a, k) => a + Number(k.bal || 0), 0) : s.bal;
+            return (
+              <tr key={s.GSL_code} className={isGroup ? 'bg-[#F9FAFB]' : ''} data-parent={isChild ? s.parent_code ?? undefined : undefined}>
+                <td className={`tabular-nums font-semibold ${isChild ? 'pl-8' : ''}`}>{isChild && <span className="muted mr-1" aria-hidden>└</span>}{s.GSL_code}</td>
+                <td className={isChild ? 'pl-8' : ''}>
+                  {isGroup && !search && <GroupToggle code={s.GSL_code} count={sub.length} />}
+                  {isGroup && <span aria-hidden className="mr-1">🗂️</span>}
+                  {search && s.parent_name ? <span className="muted">{s.parent_name} › </span> : null}{s.GSL_name}
+                  {isGroup && <span className="badge b-blue ml-2">group · {sub.length} sub-account{sub.length === 1 ? '' : 's'}</span>}
+                </td>
+                {search && <td><Link href={`/accounts/coa?gl=${s.GL_id}`} className="link">{s.GL_name}</Link></td>}
+                <td className={`num whitespace-nowrap ${isGroup ? 'font-semibold' : ''}`} title={isGroup ? 'Group total (its own entries + all sub-accounts)' : undefined}>{balText(bal)}</td>
+                <td className="text-right whitespace-nowrap">
+                  <Link href={`/accounts/reports/view?r=ledger&gsl=${s.GSL_code}`} className="btn btn-sm">Ledger</Link>
+                  {!search && !s.parent_code && canSub(s.GSL_code) && (
+                    <details className="relative inline-block ml-1.5">
+                      <summary className="btn btn-sm list-none">+ Sub-account</summary>
+                      <form action={addGsl} className="absolute right-0 z-10 mt-1 w-80 card p-3 flex flex-col gap-2 shadow-lg text-left">
+                        <input type="hidden" name="gl_id" value={s.GL_id} />
+                        <input type="hidden" name="parent_code" value={s.GSL_code} />
+                        <span className="text-xs muted">New account under <b>{s.GSL_name}</b>. It gets the next free code of this GL.</span>
+                        <div className="flex gap-2">
+                          <input name="name" className="input-sm grow" required placeholder="e.g. Engineer Ali Raza" aria-label="Sub-account name" />
+                          <button className="btn btn-sm btn-primary">Add</button>
+                        </div>
+                        {!isGroup && Math.abs(Number(s.bal || 0)) > 0.005 && <span className="text-xs text-[#B54708]">Its current balance stays on {s.GSL_name}. New vouchers go to its sub-accounts.</span>}
+                      </form>
+                    </details>
+                  )}
+                  <details className="relative inline-block ml-1.5">
+                    <summary className="btn btn-sm list-none">Rename</summary>
+                    <form action={renameGsl} className="absolute right-0 z-10 mt-1 w-80 card p-3 flex gap-2 shadow-lg">
+                      <input type="hidden" name="code" value={s.GSL_code} />
+                      <input type="hidden" name="gl_id" value={s.GL_id} />
+                      <input name="name" className="input-sm" defaultValue={s.GSL_name} aria-label="Account name" />
+                      <button className="btn btn-sm btn-primary">Save</button>
+                    </form>
+                  </details>
+                </td>
+              </tr>
+            );
+          })}
           {rows.length === 0 && <tr><td colSpan={5} className="text-center muted py-6">No accounts yet. Type a name above and press Add GSL.</td></tr>}
         </tbody>
       </table>

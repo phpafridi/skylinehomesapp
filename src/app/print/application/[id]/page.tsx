@@ -1,11 +1,12 @@
 import { inWords, money } from '@/lib/format';
 import { one } from '@/lib/db';
 import PrintBar from '../../PrintBar';
-import { Letterhead, bookingForPrint } from '../../data';
+import { Letterhead, PhotoBox, bookingForPrint, customerPhoto } from '../../data';
 
 export default async function Application({ params }: { params: Promise<{ id: string }> }) {
   const id = Number((await params).id);
   const b = await bookingForPrint(id);
+  const photo = await customerPhoto(b.customer_id);
   const reg = await one<{ s: number; modes: string | null }>("SELECT COALESCE(SUM(amount),0) AS s, GROUP_CONCAT(DISTINCT mode) AS modes FROM payments WHERE booking_id = ? AND is_registration_fee = 1", [id]);
   const Row = ({ l, v, w }: { l: string; v: React.ReactNode; w?: string }) => (
     <div className={`flex gap-2 items-end ${w || ''}`}><span className="font-semibold whitespace-nowrap">{l}</span><span className="border-b border-[#101828] grow min-w-0 truncate px-1 min-h-[22px]">{v}</span></div>
@@ -18,7 +19,7 @@ export default async function Application({ params }: { params: Promise<{ id: st
         <div className="flex gap-4">
           <div className="grow whitespace-pre-line leading-relaxed">{b.application_text}</div>
           <div className="flex flex-col gap-2 items-center shrink-0">
-            <div className="w-28 h-32 border-2 border-[#101828] flex items-center justify-center text-xs muted">Picture</div>
+            <PhotoBox src={photo} />
             <div className="border-t border-[#101828] w-28 text-center text-xs pt-0.5">Signature</div>
           </div>
         </div>

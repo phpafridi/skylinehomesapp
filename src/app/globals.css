@@ -52,3 +52,10 @@
   body { background: #fff; }
   @page { size: A4; margin: 12mm; }
 }
+
+/* Full screen: hide the sidebar (toggle in the sidebar header, or the Menu button) */
+html[data-nav='hidden'] #app-nav { display: none; }
+#nav-show { display: none; }
+html[data-nav='hidden'] #nav-show { display: inline-flex; }
+@media print { #nav-show { display: none !important; } }
+html[data-nav='hidden'] #app-main { padding-top: 3.75rem; }

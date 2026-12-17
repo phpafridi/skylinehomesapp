@@ -1,6 +1,6 @@
 import 'server-only';
 import { one, q } from './db';
-import { RANGE, SYS } from './accounts';
+import { POSTABLE_SQL, RANGE, SYS } from './accounts';
 import { cancelPreview } from './files';
 import { cancelEntry, commissionEntry, paymentEntry, receiptEntry, saleEntry, type ELine } from './suggest';
 import type { GslOpt } from '@/components/GslSearch';
@@ -12,7 +12,7 @@ export async function cashCode(): Promise<number | null> {
 }
 
 export async function accountOptions(): Promise<GslOpt[]> {
-  return q<GslOpt>('SELECT s.GSL_code AS code, s.GSL_name AS name, g.GL_name AS gl FROM fin_gsl s JOIN fin_gl g ON g.GL_id = s.GL_id ORDER BY s.GSL_code');
+  return q<GslOpt>(POSTABLE_SQL);
 }
 
 export async function fileInfo(bookingId: number) {

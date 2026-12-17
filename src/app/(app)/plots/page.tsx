@@ -6,6 +6,7 @@ import { money } from '@/lib/format';
 import { Badge, Msg, PageHeader } from '@/components/ui';
 import { addPlots, cancelReservation, deletePlot, extendReservation, reservePlot, setPlotBlocked, updatePlot } from './actions';
 import { addDays, todayIso } from '@/lib/format';
+import CnicInput from '@/components/CnicInput';
 
 type SP = { block?: string; cat?: string; type?: string; feat?: string; status?: string; sel?: string; err?: string; ok?: string };
 type P = { id: number; plot_no: string; street: string | null; type: string; status: string; block_id: number; category_id: number; feature_id: number | null; cat: string; feature: string | null; charge_pct: number | null; base_price: number; dev: number;
@@ -142,7 +143,7 @@ export default async function Plots({ searchParams }: { searchParams: Promise<SP
                     <input type="hidden" name="plot_id" value={sel.id} /><input type="hidden" name="back" value={back} />
                     <label className="label">Reserved for *<input name="name" className="input" required placeholder="e.g. Salman Khan" /></label>
                     <div className="grid grid-cols-2 gap-2">
-                      <label className="label">CNIC<input name="cnic" className="input" placeholder="optional" /></label>
+                      <label className="label">CNIC<CnicInput name="cnic" placeholder="optional" optional /></label>
                       <label className="label">Phone<input name="phone" className="input" placeholder="optional" /></label>
                     </div>
                     <div className="grid grid-cols-2 gap-2">

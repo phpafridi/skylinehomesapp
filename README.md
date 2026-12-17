@@ -121,6 +121,19 @@ The registration prefix (e.g. `SLH/`) is followed by the block's code: a plot so
 ### Reservations
 On the plot map, **Reserve for someone** holds an available plot for one person until a date (with optional CNIC, phone and token amount). Only that person can book it until then: **Book for …** opens the booking form already filled in. Reservations can be extended or cancelled, and when the date passes the plot is free again by itself. Bookings → **Reservations** lists them all. Permission: "Reserve plots for a person" (Manager and Sales officer have it).
 
+### Sub-accounts (GL → GSL → sub-account)
+Charts of Accounts → open a GL → **+ Sub-account** next to a GSL (or pick "Sub-account of …" on the Add GSL form). Example: ADMIN EXPENSES (GL) → Site engineers (GSL) → Engineer Ali Raza, Engineer Bilal Khan. Each sub-account is a normal account with its own code, so vouchers, ledgers and reports work as usual.
+- A GSL with sub-accounts becomes a **group**. Vouchers go to its sub-accounts (the group is not offered in the account pickers). Any balance it already had stays on it.
+- Pickers, voucher lines and printed vouchers show "Site engineers › Engineer Ali Raza".
+- Chart of Accounts shows the group total. The group's ledger lists the entries of all its sub-accounts. Trial balance, balance sheet and P&L (GSL level) show a "group total" row with its sub-accounts under it; totals count each account once.
+- Cash, bank, customer file, agent and system accounts cannot get sub-accounts, so automatic entries keep working. Sub-accounts cannot have their own sub-accounts.
+
+### JV entry
+A JV item is a **Credit entry** and a **Debit entry** together (credit first). The debit side copies the credit amount and description until you change them, and **+ Add both entries** adds both lines. Each line can still be edited or deleted on its own.
+
+### Customer profile picture
+On **New booking** (Customer section) and on a customer's page (**Edit customer details**). The photo is made smaller in the browser before upload (max 600 px), shown on the customer page, and printed on the Application and Membership forms. Only signed-in staff can see it.
+
 ### Transferring a file
 **Transfer file** on an approved booking. The seller's account (GSL) is **not changed**, so it keeps their full history. The buyer gets a **new account**, created automatically (next free code under the customer files GL, named "SLH/A/0001 · Plot 1 Block A · buyer"). The transfer fee is credited to it, and the file continues on it for the remaining balance. The booking page lists the previous owners' accounts with a Ledger link.
 
@@ -211,6 +224,7 @@ mysql -u root -p skyline < database/migrations/010_customer_edit.sql
 mysql -u root -p skyline < database/migrations/011_units_and_plot_counts.sql
 mysql -u root -p skyline < database/migrations/012_land_purchases.sql
 mysql -u root -p skyline < database/migrations/013_transfer_accounts.sql
+mysql -u root -p skyline < database/migrations/014_subaccounts_photos.sql
 ```
 Easier: `npm run db:migrate` (or **Database → Apply updates** in the app) runs only the ones you are missing.
 A new install only needs `schema.sql`, which already includes them.

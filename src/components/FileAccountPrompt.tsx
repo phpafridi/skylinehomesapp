@@ -31,7 +31,7 @@ export default function FileAccountPrompt({ bookingId, back, title, why, default
               <input type="hidden" name="id" value={bookingId} />
               <input type="hidden" name="back" value={back} />
               <span className="font-semibold text-sm">Or create a new GSL</span>
-              <label className="label">Under GL<select name="gl_id" className="input">{gls.map((g) => <option key={g.GL_id} value={g.GL_id}>{g.rang_start} · {g.GL_name}</option>)}</select></label>
+              <label className="label">Under GL<select name="gl_id" className="input" defaultValue={(gls.find((g) => g.rang_start === 3100000) ?? gls[0])?.GL_id}>{gls.map((g) => <option key={g.GL_id} value={g.GL_id}>{g.rang_start} · {g.GL_name}</option>)}</select></label>
               <label className="label">Account name<input name="name" className="input" defaultValue={defaultName} /></label>
               <button className="btn btn-primary btn-sm self-start">Create &amp; link GSL</button>
             </form>

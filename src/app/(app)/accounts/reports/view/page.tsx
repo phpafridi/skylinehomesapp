@@ -7,8 +7,8 @@ import { atLabel, dmy, fdate, money, todayIso } from '@/lib/format';
 import { currentProject } from '@/lib/project';
 import ExportButtons from '@/components/ExportButtons';
 
-type SP = { r?: string; from?: string; to?: string; gl?: string; gsl?: string; dept?: string; type?: string };
-type Acc = { code: number; name: string; GL_id: number; GL_name: string; gl_start: number; gl_end: number; ma_id: number; main_account: string; nature: string };
+type SP = { r?: string; from?: string; to?: string; gl?: string; gsl?: string; dept?: string; type?: string; own?: string };
+type Acc = { code: number; name: string; parent: number | null; GL_id: number; GL_name: string; gl_start: number; gl_end: number; ma_id: number; main_account: string; nature: string };
 type Gl = { GL_id: number; GL_name: string; rang_start: number; rang_end: number; ma_id: number; main_account: string; nature: string };
 
 const TITLES: Record<string, string> = {
@@ -28,7 +28,7 @@ export default async function ReportView({ searchParams }: { searchParams: Promi
   const project = await currentProject();
 
   const [accs, gls] = await Promise.all([
-    q<Acc>(`SELECT s.GSL_code AS code, s.GSL_name AS name, g.GL_id, g.GL_name, g.rang_start AS gl_start, g.rang_end AS gl_end, ma.ma_id, ma.main_account, ma.nature
+    q<Acc>(`SELECT s.GSL_code AS code, s.GSL_name AS name, s.parent_code AS parent, g.GL_id, g.GL_name, g.rang_start AS gl_start, g.rang_end AS gl_end, ma.ma_id, ma.main_account, ma.nature
               FROM fin_gsl s JOIN fin_gl g ON g.GL_id = s.GL_id JOIN fin_mainaccounts ma ON ma.ma_id = g.ma_id ORDER BY s.GSL_code`),
     q<Gl>('SELECT g.GL_id, g.GL_name, g.rang_start, g.rang_end, ma.ma_id, ma.main_account, ma.nature FROM fin_gl g JOIN fin_mainaccounts ma ON ma.ma_id = g.ma_id ORDER BY g.rang_start'),
   ]);
@@ -54,15 +54,33 @@ export default async function ReportView({ searchParams }: { searchParams: Promi
     return { dr, cr, net: dr - cr };
   };
 
+  // GSL lists: a group is shown as a header with its total, then its own entries (if any) and its sub-accounts.
+  // Only the real accounts are counted in totals, so nothing is counted twice.
+  const isGroup = (code: number) => accs.some((a) => a.parent === code);
+  const inOrder = (list: Acc[]) => list.filter((a) => !a.parent || !list.some((p) => p.code === a.parent))
+    .flatMap((a) => (isGroup(a.code) ? [{ ...a, head: true }, { ...a, own: true }, ...list.filter((k) => k.parent === a.code)] : [a]))
+    .map((a) => ({ head: false, own: false, ...a }));
+  const groupCodes = (code: number) => [code, ...accs.filter((a) => a.parent === code).map((a) => a.code)];
+  const sumCodes = (map: Map<number, { dr: number; cr: number }>, codes: number[]) => {
+    let dr = 0, cr = 0;
+    for (const c of codes) { const v = map.get(c); if (v) { dr += v.dr; cr += v.cr; } }
+    return { dr, cr, net: dr - cr };
+  };
+  const subName = (a: Acc & { own?: boolean }) => (a.own ? `${a.name} (own entries)` : a.name);
+
   // ───────────── Trial balances ─────────────
   if (r === 'tb-gl' || r === 'tb-gsl') {
     const [open, per] = await Promise.all([movements(null, dayBefore(from)), movements(from, to)]);
     const glFilter = Number(sp.gl || 0);
     const rows = (r === 'tb-gl'
       ? gls.map((g) => ({ key: g.GL_id, code: g.rang_start, name: g.GL_name, link: `/accounts/reports/view?r=tb-gsl&gl=${g.GL_id}&from=${from}&to=${to}`, o: sumRange(open, g.rang_start, g.rang_end).net, p: sumRange(per, g.rang_start, g.rang_end) }))
-      : accs.filter((a) => !glFilter || a.GL_id === glFilter).map((a) => ({ key: a.code, code: a.code, name: a.name, link: `/accounts/reports/view?r=ledger&gsl=${a.code}&from=${from}&to=${to}`, o: sumRange(open, a.code, a.code).net, p: sumRange(per, a.code, a.code) }))
-    ).filter((x) => Math.abs(x.o) > 0.005 || x.p.dr || x.p.cr);
-    const tot = rows.reduce((t, x) => {
+      : inOrder(accs.filter((a) => !glFilter || a.GL_id === glFilter)).map((a) => {
+          const codes = a.head ? groupCodes(a.code) : [a.code];
+          return { key: `${a.code}${a.head ? 'h' : a.own ? 'o' : ''}`, code: a.code, name: a.head ? `${a.name} (group total)` : subName(a), head: a.head, child: !!a.parent || a.own,
+            link: `/accounts/reports/view?r=ledger&gsl=${a.code}&from=${from}&to=${to}${a.own ? '&own=1' : ''}`, o: sumCodes(open, codes).net, p: sumCodes(per, codes) };
+        })
+    ).map((x) => ({ head: false, child: false, ...x })).filter((x) => Math.abs(x.o) > 0.005 || x.p.dr || x.p.cr);
+    const tot = rows.filter((x) => !x.head).reduce((t, x) => {
       const c = x.o + x.p.dr - x.p.cr;
       return { o: t.o + x.o, dr: t.dr + x.p.dr, cr: t.cr + x.p.cr, cdr: t.cdr + (c > 0 ? c : 0), ccr: t.ccr + (c < 0 ? -c : 0) };
     }, { o: 0, dr: 0, cr: 0, cdr: 0, ccr: 0 });
@@ -77,9 +95,9 @@ export default async function ReportView({ searchParams }: { searchParams: Promi
               {rows.map((x, i) => {
                 const c = x.o + x.p.dr - x.p.cr;
                 return (
-                  <tr key={x.key}>
-                    <td>{i + 1}</td><td className="tabular-nums">{x.code}</td>
-                    <td><Link href={x.link} className="link font-medium">{x.name}</Link></td>
+                  <tr key={x.key} className={x.head ? 'bg-[#F2F4F7] font-semibold italic' : ''}>
+                    <td>{x.head ? '' : rows.slice(0, i + 1).filter((y) => !y.head).length}</td><td className={`tabular-nums ${x.child ? 'pl-6' : ''}`}>{x.code}</td>
+                    <td className={x.child ? 'pl-6' : ''}><Link href={x.link} className="link font-medium">{x.name}</Link></td>
                     <td className="num">{drcr(x.o)}</td><td className="num">{m(x.p.dr)}</td><td className="num">{m(x.p.cr)}</td>
                     <td className="num">{c > 0.005 ? m(c) : '—'}</td><td className="num">{c < -0.005 ? m(-c) : '—'}</td>
                   </tr>
@@ -99,27 +117,33 @@ export default async function ReportView({ searchParams }: { searchParams: Promi
     const code = Number(sp.gsl || 0);
     const acc = accs.find((a) => a.code === code);
     if (!acc) return <>{header}<div className="alert-err">Pick an account on the reports page.</div></>;
+    // A group's ledger shows its own entries and all its sub-accounts (own=1: only the group's own entries)
+    const group = isGroup(code) && sp.own !== '1';
+    const codes = group ? groupCodes(code) : [code];
+    const nameOf = (c: number) => accs.find((a) => a.code === c)?.name || String(c);
     const [open, lines] = await Promise.all([
       movements(null, dayBefore(from)),
-      q<{ VoucherDate: string; RefNo: string; vchr_type: string; mas_vch_id: number; Description: string; payee: string | null; Debit: number; Credit: number }>(
-        `SELECT m.VoucherDate, m.RefNo, m.vchr_type, m.mas_vch_id, c.Description, COALESCE(c.payee, m.Payee) AS payee, c.Debit, c.Credit
+      q<{ VoucherDate: string; RefNo: string; vchr_type: string; mas_vch_id: number; GSL_code: number; Description: string; payee: string | null; Debit: number; Credit: number }>(
+        `SELECT m.VoucherDate, m.RefNo, m.vchr_type, m.mas_vch_id, c.GSL_code, c.Description, COALESCE(c.payee, m.Payee) AS payee, c.Debit, c.Credit
            FROM fin_vch_chld c JOIN fin_vch_mas m ON m.mas_vch_id = c.mas_vch_id
-          WHERE m.A_T = 'Yes' AND c.GSL_code = ? AND m.VoucherDate BETWEEN ? AND ? ORDER BY m.VoucherDate, m.mas_vch_id, c.chld_vch_id`,
-        [code, from, to],
+          WHERE m.A_T = 'Yes' AND c.GSL_code IN (${codes.map(() => '?').join(',')}) AND m.VoucherDate BETWEEN ? AND ? ORDER BY m.VoucherDate, m.mas_vch_id, c.chld_vch_id`,
+        [...codes, from, to],
       ),
     ]);
-    let bal = sumRange(open, code, code).net;
+    let bal = sumCodes(open, codes).net;
     const opening = bal;
     let td = 0, tc = 0;
     return (
       <>
         {header}
-        <p className="text-sm">Account: <b>{acc.code} · {acc.name}</b> <span className="muted">({acc.GL_name})</span></p>
+        <p className="text-sm">Account: <b>{acc.code} · {acc.parent ? `${nameOf(acc.parent)} › ` : ''}{acc.name}</b> <span className="muted">({acc.GL_name})</span>
+          {group && <> · <b>group</b> with {codes.length - 1} sub-account{codes.length === 2 ? '' : 's'} <Link href={`/accounts/reports/view?r=ledger&gsl=${code}&from=${from}&to=${to}&own=1`} className="link no-print">only its own entries</Link></>}
+          {isGroup(code) && !group && <> · own entries only <Link href={`/accounts/reports/view?r=ledger&gsl=${code}&from=${from}&to=${to}`} className="link no-print">with sub-accounts</Link></>}</p>
         <section className="card overflow-x-auto">
           <table className="tbl min-w-[860px]" data-export>
-            <thead><tr><th>Date</th><th>Voucher</th><th>Type</th><th>Description</th><th className="num">Debit</th><th className="num">Credit</th><th className="num">Balance</th></tr></thead>
+            <thead><tr><th>Date</th><th>Voucher</th><th>Type</th>{group && <th>Account</th>}<th>Description</th><th className="num">Debit</th><th className="num">Credit</th><th className="num">Balance</th></tr></thead>
             <tbody>
-              <tr className="bg-[#F9FAFB] font-semibold"><td colSpan={6}>Opening balance</td><td className="num">{drcr(opening)}</td></tr>
+              <tr className="bg-[#F9FAFB] font-semibold"><td colSpan={group ? 7 : 6}>Opening balance</td><td className="num">{drcr(opening)}</td></tr>
               {lines.map((l, i) => {
                 bal += Number(l.Debit) - Number(l.Credit);
                 td += Number(l.Debit); tc += Number(l.Credit);
@@ -127,13 +151,13 @@ export default async function ReportView({ searchParams }: { searchParams: Promi
                   <tr key={i}>
                     <td className="whitespace-nowrap">{dmy(l.VoucherDate)}</td>
                     <td><Link href={`/print/voucher/${l.mas_vch_id}`} target="_blank" className="link">{l.RefNo}</Link></td>
-                    <td>{l.vchr_type}</td><td>{l.Description}{l.payee && <div className="text-xs muted">{l.payee}</div>}</td>
+                    <td>{l.vchr_type}</td>{group && <td className="whitespace-nowrap"><span className="tabular-nums">{l.GSL_code}</span> · {l.GSL_code === code ? '(own)' : nameOf(l.GSL_code)}</td>}<td>{l.Description}{l.payee && <div className="text-xs muted">{l.payee}</div>}</td>
                     <td className="num">{m(Number(l.Debit))}</td><td className="num">{m(Number(l.Credit))}</td><td className="num">{drcr(bal)}</td>
                   </tr>
                 );
               })}
             </tbody>
-            <tfoot><tr className="font-bold border-t-2 border-[#101828]"><td colSpan={4} className="px-3 py-3">Closing balance</td><td className="num px-3">{m(td)}</td><td className="num px-3">{m(tc)}</td><td className="num px-3">{drcr(bal)}</td></tr></tfoot>
+            <tfoot><tr className="font-bold border-t-2 border-[#101828]"><td colSpan={group ? 5 : 4} className="px-3 py-3">Closing balance</td><td className="num px-3">{m(td)}</td><td className="num px-3">{m(tc)}</td><td className="num px-3">{drcr(bal)}</td></tr></tfoot>
           </table>
         </section>
       </>
@@ -146,15 +170,16 @@ export default async function ReportView({ searchParams }: { searchParams: Promi
     const items = (nature: string) =>
       (r === 'bs-gl'
         ? gls.filter((g) => g.nature === nature).map((g) => ({ key: g.GL_id, code: g.rang_start, name: g.GL_name, main: g.main_account, net: sumRange(bal, g.rang_start, g.rang_end).net }))
-        : accs.filter((a) => a.nature === nature).map((a) => ({ key: a.code, code: a.code, name: a.name, main: a.main_account, net: sumRange(bal, a.code, a.code).net }))
-      ).filter((x) => Math.abs(x.net) > 0.005);
+        : inOrder(accs.filter((a) => a.nature === nature)).map((a) => ({ key: `${a.code}${a.head ? 'h' : a.own ? 'o' : ''}`, code: a.code, name: a.head ? `${a.name} (group total)` : subName(a), main: a.main_account,
+            head: a.head, child: !!a.parent || a.own, net: sumCodes(bal, a.head ? groupCodes(a.code) : [a.code]).net }))
+      ).map((x) => ({ head: false, child: false, ...x })).filter((x) => Math.abs(x.net) > 0.005);
     const assets = items('ASSET');
     const liabs = items('LIABILITY').map((x) => ({ ...x, net: -x.net }));
     const rev = gls.filter((g) => g.nature === 'REVENUE').reduce((t, g) => t - sumRange(bal, g.rang_start, g.rang_end).net, 0);
     const exp = gls.filter((g) => g.nature === 'EXPENSE').reduce((t, g) => t + sumRange(bal, g.rang_start, g.rang_end).net, 0);
     const profit = rev - exp;
-    const ta = assets.reduce((t, x) => t + x.net, 0);
-    const tl = liabs.reduce((t, x) => t + x.net, 0) + profit;
+    const ta = assets.filter((x) => !x.head).reduce((t, x) => t + x.net, 0);
+    const tl = liabs.filter((x) => !x.head).reduce((t, x) => t + x.net, 0) + profit;
     const block = (title: string, list: typeof assets, extra?: React.ReactNode, total?: number) => (
       <section className="card overflow-x-auto basis-[420px] grow">
         <table className="tbl" data-export>
@@ -163,7 +188,7 @@ export default async function ReportView({ searchParams }: { searchParams: Promi
             {list.map((x, i) => (
               <Fragment key={x.key}>
                 {(i === 0 || list[i - 1].main !== x.main) && <tr><td colSpan={3} className="font-bold text-brand">{x.main}</td></tr>}
-                <tr><td className="tabular-nums muted">{x.code}</td><td>{x.name}</td><td className="num">{m(x.net)}</td></tr>
+                <tr className={x.head ? 'bg-[#F2F4F7] font-semibold italic' : ''}><td className={`tabular-nums muted ${x.child ? 'pl-6' : ''}`}>{x.code}</td><td className={x.child ? 'pl-6' : ''}>{x.name}</td><td className="num">{m(x.net)}</td></tr>
               </Fragment>
             ))}
             {extra}
@@ -190,12 +215,14 @@ export default async function ReportView({ searchParams }: { searchParams: Promi
     const list = (nature: string, sign: number) =>
       (r === 'pl'
         ? gls.filter((g) => g.nature === nature).map((g) => ({ key: g.GL_id, code: g.rang_start, name: g.GL_name, v: sign * sumRange(per, g.rang_start, g.rang_end).net }))
-        : accs.filter((a) => a.nature === nature).map((a) => ({ key: a.code, code: a.code, name: a.name, v: sign * sumRange(per, a.code, a.code).net }))
-      ).filter((x) => Math.abs(x.v) > 0.005);
+        : inOrder(accs.filter((a) => a.nature === nature)).map((a) => ({ key: `${a.code}${a.head ? 'h' : a.own ? 'o' : ''}`, code: a.code, name: a.head ? `${a.name} (group total)` : subName(a),
+            head: a.head, child: !!a.parent || a.own, v: sign * sumCodes(per, a.head ? groupCodes(a.code) : [a.code]).net }))
+      ).map((x) => ({ head: false, child: false, ...x })).filter((x) => Math.abs(x.v) > 0.005);
     const rev = list('REVENUE', -1);
     const exp = list('EXPENSE', 1);
-    const tr = rev.reduce((t, x) => t + x.v, 0);
-    const te = exp.reduce((t, x) => t + x.v, 0);
+    const tr = rev.filter((x) => !x.head).reduce((t, x) => t + x.v, 0);
+    const te = exp.filter((x) => !x.head).reduce((t, x) => t + x.v, 0);
+    const row = (x: (typeof rev)[number]) => <tr key={x.key} className={x.head ? 'bg-[#F2F4F7] font-semibold italic' : ''}><td className={`tabular-nums muted ${x.child ? 'pl-6' : ''}`}>{x.code}</td><td className={x.child ? 'pl-6' : ''}>{x.name}</td><td className="num">{m(x.v)}</td></tr>;
     return (
       <>
         {header}
@@ -204,10 +231,10 @@ export default async function ReportView({ searchParams }: { searchParams: Promi
             <thead><tr><th>Code</th><th>Account</th><th className="num">Amount</th></tr></thead>
             <tbody>
               <tr><td colSpan={3} className="font-bold text-brand">Revenue</td></tr>
-              {rev.map((x) => <tr key={x.key}><td className="tabular-nums muted">{x.code}</td><td>{x.name}</td><td className="num">{m(x.v)}</td></tr>)}
+              {rev.map(row)}
               <tr className="font-bold bg-[#F9FAFB]"><td colSpan={2}>Total revenue</td><td className="num">{m(tr)}</td></tr>
               <tr><td colSpan={3} className="font-bold text-brand">Expenses</td></tr>
-              {exp.map((x) => <tr key={x.key}><td className="tabular-nums muted">{x.code}</td><td>{x.name}</td><td className="num">{m(x.v)}</td></tr>)}
+              {exp.map(row)}
               <tr className="font-bold bg-[#F9FAFB]"><td colSpan={2}>Total expenses</td><td className="num">{m(te)}</td></tr>
             </tbody>
             <tfoot><tr className="font-bold border-t-2 border-[#101828] text-base"><td colSpan={2} className="px-3 py-3">{tr - te >= 0 ? 'Net profit' : 'Net loss'}</td><td className="num px-3">{money(Math.abs(tr - te), { rs: false })}</td></tr></tfoot>
@@ -246,10 +273,10 @@ export default async function ReportView({ searchParams }: { searchParams: Promi
             <thead><tr><th>Account</th>{depts.map((d) => <th key={d.Code} className="num">{d.Department}</th>)}<th className="num">Total</th></tr></thead>
             <tbody>
               <tr><td colSpan={depts.length + 2} className="font-bold text-brand">Revenue</td></tr>
-              {rev.map((x) => <tr key={x.a.code}><td>{x.a.code} · {x.a.name}</td>{x.vals.map((v, i) => <td key={i} className="num">{m(v)}</td>)}<td className="num font-semibold">{m(sum(x.vals))}</td></tr>)}
+              {rev.map((x) => <tr key={x.a.code}><td>{x.a.code} · {x.a.parent ? `${accs.find((p) => p.code === x.a.parent)?.name} › ` : ''}{x.a.name}</td>{x.vals.map((v, i) => <td key={i} className="num">{m(v)}</td>)}<td className="num font-semibold">{m(sum(x.vals))}</td></tr>)}
               <tr className="font-bold bg-[#F9FAFB]"><td>Total revenue</td>{tr.map((v, i) => <td key={i} className="num">{m(v)}</td>)}<td className="num">{m(sum(tr))}</td></tr>
               <tr><td colSpan={depts.length + 2} className="font-bold text-brand">Expenses</td></tr>
-              {exp.map((x) => <tr key={x.a.code}><td>{x.a.code} · {x.a.name}</td>{x.vals.map((v, i) => <td key={i} className="num">{m(v)}</td>)}<td className="num font-semibold">{m(sum(x.vals))}</td></tr>)}
+              {exp.map((x) => <tr key={x.a.code}><td>{x.a.code} · {x.a.parent ? `${accs.find((p) => p.code === x.a.parent)?.name} › ` : ''}{x.a.name}</td>{x.vals.map((v, i) => <td key={i} className="num">{m(v)}</td>)}<td className="num font-semibold">{m(sum(x.vals))}</td></tr>)}
               <tr className="font-bold bg-[#F9FAFB]"><td>Total expenses</td>{te.map((v, i) => <td key={i} className="num">{m(v)}</td>)}<td className="num">{m(sum(te))}</td></tr>
             </tbody>
             <tfoot><tr className="font-bold border-t-2 border-[#101828]"><td className="px-3 py-3">Net profit / (loss)</td>{tr.map((v, i) => <td key={i} className="num px-3">{m(v - te[i])}</td>)}<td className="num px-3">{m(sum(tr) - sum(te))}</td></tr></tfoot>

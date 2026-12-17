@@ -5,7 +5,7 @@ import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { can, canAny, canVoucher, requireUser } from '@/lib/auth';
 import { exec, one, q, tx } from '@/lib/db';
-import { addItem, checkBeforeSubmit, createVoucher, isEditable, isVType, nextGslCode, voucherTotals, type VType } from '@/lib/accounts';
+import { RANGE, SYS, addItem, checkBeforeSubmit, createVoucher, isEditable, isVType, nextGslCode, voucherTotals, type VType } from '@/lib/accounts';
 import { n, toIso } from '@/lib/format';
 
 const go = (path: string, msg?: { err?: string; ok?: string }): never => {
@@ -83,6 +83,42 @@ async function addVoucherItem__run(fd: FormData) {
   }
   revalidatePath(back);
   go(back + bankQ);
+}
+
+// JV: add a credit line and a debit line together (credit first, as entered)
+async function addJvEntries__run(fd: FormData) {
+  const user = await requireUser();
+  const id = Number(fd.get('id'));
+  const v = await getMas(id);
+  if (v && !canVoucher(user, v.vchr_type)) redirect('/no-access');
+  const back = v ? `/accounts/voucher/${v.vchr_type}/${id}` : '/accounts/pending';
+  if (!v) go(back, { err: 'Voucher not found' });
+  if (v!.vchr_type !== 'JV' || String(fd.get('page_type')) !== 'JV') go(back, { err: 'Credit + debit entries are only for JV' });
+  if (!isEditable(v!.A_T)) go(back, { err: 'This voucher is closed. Reopen it from Search to change it.' });
+  const sides = (['cr', 'dr'] as const).map((k) => ({
+    k, side: k === 'cr' ? 'Credit' as const : 'Debit' as const, label: k === 'cr' ? 'credit' : 'debit',
+    code: Number(fd.get(`${k}_gsl`) || 0), amount: n(fd.get(`${k}_amount`)),
+    description: String(fd.get(`${k}_description`) || '').trim(), dept: Number(fd.get(`${k}_department`) || 0) || null,
+  }));
+  for (const x of sides) {
+    if (!x.code) go(back + `?f=${x.k}_gsl`, { err: `Pick an account (GSL) for the ${x.label} entry` });
+    if (!(x.amount > 0)) go(back + `?f=${x.k}_amount`, { err: `Enter the ${x.label} amount (more than zero)` });
+    if (!x.description) go(back + `?f=${x.k}_description`, { err: `Description is required for the ${x.label} entry` });
+  }
+  if (sides[0].code === sides[1].code) go(back + '?f=dr_gsl', { err: 'Credit and debit cannot be the same account' });
+  const payee = String(fd.get('payee') || '').trim() || null;
+  try {
+    await tx(async (c) => {
+      for (const x of sides) {
+        await addItem(c, { id, type: 'JV', refNo: v!.RefNo }, { gslCode: x.code, dept: x.dept, description: x.description, amount: x.amount, payee, side: x.side, user: user.username });
+      }
+      if (payee) await exec('UPDATE fin_vch_mas SET Payee = COALESCE(NULLIF(Payee, \'\'), ?) WHERE mas_vch_id = ?', [payee, id], c);
+    });
+  } catch (e) {
+    go(back, { err: (e as Error).message });
+  }
+  revalidatePath(back);
+  go(back, { ok: 'Credit and debit entries added' });
 }
 
 // Edit an item (both lines of a pair change together, so the voucher stays balanced)
@@ -272,18 +308,36 @@ async function addGsl__run(fd: FormData) {
   const user = await requireUser('acc.coa');
   const glId = Number(fd.get('gl_id'));
   const name = String(fd.get('name') || '').trim();
+  const parent = Number(fd.get('parent_code') || 0) || null;
   const back = `/accounts/coa?gl=${glId}`;
   const gl = await one<{ rang_start: number; rang_end: number }>('SELECT rang_start, rang_end FROM fin_gl WHERE GL_id = ?', [glId]);
   if (!gl) go('/accounts/coa', { err: 'Choose a GL' });
   if (!name) go(back, { err: 'Account name is required' });
+  if (parent) {
+    const why = await subAccountBlock(parent, glId);
+    if (why) go(back, { err: why });
+  }
   let code = Number(fd.get('code') || 0);
   if (!code) code = (await nextGslCode(glId)) ?? 0;
   if (!code || code < gl!.rang_start || code > gl!.rang_end) go(back, { err: `Code must be inside ${gl!.rang_start}–${gl!.rang_end}` });
   if (await one('SELECT GSL_ID FROM fin_gsl WHERE GSL_code = ?', [code])) go(back, { err: `Code ${code} is already used` });
-  await exec('INSERT INTO fin_gsl (GL_id, GSL_code, GSL_name, Description, gsl_user) VALUES (?,?,?,?,?)', [
-    glId, code, name, String(fd.get('description') || '').trim() || name, user.username,
+  await exec('INSERT INTO fin_gsl (GL_id, parent_code, GSL_code, GSL_name, Description, gsl_user) VALUES (?,?,?,?,?,?)', [
+    glId, parent, code, name, String(fd.get('description') || '').trim() || name, user.username,
   ]);
-  go(back, { ok: `Account ${code} · ${name} added` });
+  go(back, { ok: parent ? `Sub-account ${code} · ${name} added` : `Account ${code} · ${name} added` });
+}
+
+/** Why a GSL cannot get sub-accounts (null when it can). Accounts the app posts to by itself must stay plain accounts. */
+async function subAccountBlock(parent: number, glId: number): Promise<string | null> {
+  const p = await one<{ GSL_code: number; GSL_name: string; GL_id: number; parent_code: number | null }>('SELECT GSL_code, GSL_name, GL_id, parent_code FROM fin_gsl WHERE GSL_code = ?', [parent]);
+  if (!p || p.GL_id !== glId) return 'That account is not in this GL';
+  const label = `${p.GSL_code} · ${p.GSL_name}`;
+  if (p.parent_code) return `${label} is already a sub-account. Sub-accounts cannot have their own sub-accounts.`;
+  if ((parent >= RANGE.cash[0] && parent <= RANGE.cash[1]) || (parent >= RANGE.bank[0] && parent <= RANGE.bank[1])) return `${label} is a cash or bank account. Add another cash or bank account instead of a sub-account.`;
+  if (Object.values(SYS).includes(parent)) return `${label} is used by the app for automatic entries, so it cannot have sub-accounts.`;
+  if (await one("SELECT id FROM bookings WHERE gsl_code = ? LIMIT 1", [parent])) return `${label} is a customer file account, so it cannot have sub-accounts.`;
+  if (await one('SELECT id FROM agents WHERE gsl_code = ? LIMIT 1', [parent])) return `${label} is an agent's account, so it cannot have sub-accounts.`;
+  return null;
 }
 
 async function renameGsl__run(fd: FormData) {
@@ -339,6 +393,9 @@ async function addDepartment__run(fd: FormData) {
 // Every action is written to the audit log (who, what was entered, result)
 export async function generateVoucher(...args: Parameters<typeof generateVoucher__run>) {
   return audited('generateVoucher', generateVoucher__run, args);
+}
+export async function addJvEntries(...args: Parameters<typeof addJvEntries__run>) {
+  return audited('addJvEntries', addJvEntries__run, args);
 }
 export async function addVoucherItem(...args: Parameters<typeof addVoucherItem__run>) {
   return audited('addVoucherItem', addVoucherItem__run, args);

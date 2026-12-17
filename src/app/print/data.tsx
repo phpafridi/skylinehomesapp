@@ -5,7 +5,7 @@ import { one, q } from '@/lib/db';
 import type { InstRow } from '@/lib/society';
 
 export type BP = {
-  id: number; reg_no: string; status: string; plot_price: number; feature_charge: number; discount: number; development_charges: number; total_price: number; registration_fee: number;
+  id: number; customer_id: number; reg_no: string; status: string; plot_price: number; feature_charge: number; discount: number; development_charges: number; total_price: number; registration_fee: number;
   duration_months: number; start_date: string; down_payment: number; installment_amount: number; half_yearly_amount: number; possession_fee: number; approved_by_name: string | null; created_by_name: string | null;
   name: string; father_name: string | null; cnic: string; gender: string | null; age: number | null; phone1: string | null; phone2: string | null; address: string | null; address2: string | null;
   kin_name: string | null; kin_father: string | null; kin_cnic: string | null; kin_relation: string | null; kin_phone: string | null;
@@ -24,6 +24,21 @@ export async function bookingForPrint(id: number) {
   );
   if (!b) notFound();
   return b;
+}
+
+/** The customer's photo as an inline image (prints and saves to PDF without another request). */
+export async function customerPhoto(customerId: number) {
+  const p = await one<{ mime: string; data: Buffer }>('SELECT mime, data FROM customer_photos WHERE customer_id = ?', [customerId]);
+  return p ? `data:${p.mime};base64,${Buffer.from(p.data).toString('base64')}` : null;
+}
+
+/** Passport-size photo box: the customer's picture, or an empty box to paste one. */
+export function PhotoBox({ src, className = 'w-28 h-32' }: { src: string | null; className?: string }) {
+  return (
+    <div className={`${className} border-2 border-[#101828] flex items-center justify-center text-xs muted overflow-hidden shrink-0`}>
+      {src ? <img src={src} alt="Customer photo" className="w-full h-full object-cover" /> : 'Picture'}
+    </div>
+  );
 }
 
 export const installmentsOf = (id: number) => q<InstRow>('SELECT * FROM installments WHERE booking_id = ? ORDER BY seq', [id]);

@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { requireUser } from '@/lib/auth';
 import { exec, one, q, tx } from '@/lib/db';
 import { logActivity } from '@/lib/project';
+import { readPhoto, removePhoto, savePhoto } from '@/lib/photos';
 
 const s = (fd: FormData, k: string) => String(fd.get(k) || '').trim() || null;
 
@@ -26,7 +27,11 @@ async function updateCustomer__run(fd: FormData) {
   const other = await one<{ name: string }>('SELECT name FROM customers WHERE cnic = ? AND id <> ?', [cnic, id]);
   if (other) fail(`This CNIC already belongs to ${other.name}`, 'cnic');
   const age = Number(fd.get('age')) || null;
+  let photo: Awaited<ReturnType<typeof readPhoto>> = null;
+  try { photo = await readPhoto(fd.get('photo')); } catch (e) { fail((e as Error).message, 'photo'); }
   await tx(async (c) => {
+    if (photo) await savePhoto(id, photo, c);
+    else if (fd.get('remove_photo') === 'on') await removePhoto(id, c);
     await exec(
       `UPDATE customers SET name=?, father_name=?, cnic=?, gender=?, age=?, phone1=?, phone2=?, address=?, address2=?,
          kin_name=?, kin_father=?, kin_cnic=?, kin_relation=?, kin_phone=? WHERE id=?`,
