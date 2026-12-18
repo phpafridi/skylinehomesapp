@@ -61,7 +61,7 @@ export default function EntryBox({ suggestion, accounts, canEdit, defaultPost = 
   useEffect(() => {
     const form = box.current?.closest('form');
     if (!form) return;
-    const guard = (e: Event) => { if (post && problem && (t.dr > 0 || t.cr > 0)) { e.preventDefault(); e.stopImmediatePropagation(); showProblem(); } };
+    const guard = (e: Event) => { if (post && problem && (t.dr > 0 || t.cr > 0)) { form.dataset.blocked = '1'; e.preventDefault(); e.stopImmediatePropagation(); showProblem(); } };
     form.addEventListener('submit', guard, true);
     return () => form.removeEventListener('submit', guard, true);
   });

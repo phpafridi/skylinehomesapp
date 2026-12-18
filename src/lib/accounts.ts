@@ -244,10 +244,10 @@ export async function gslBalance(code: number, conn: Conn = pool): Promise<numbe
 }
 
 /** Next free GSL code inside a GL range */
-export async function nextGslCode(glId: number): Promise<number | null> {
-  const gl = await one<{ rang_start: number; rang_end: number }>('SELECT rang_start, rang_end FROM fin_gl WHERE GL_id = ?', [glId]);
+export async function nextGslCode(glId: number, conn: Conn = pool): Promise<number | null> {
+  const gl = await one<{ rang_start: number; rang_end: number }>('SELECT rang_start, rang_end FROM fin_gl WHERE GL_id = ?', [glId], conn);
   if (!gl) return null;
-  const max = await one<{ m: number | null }>('SELECT MAX(GSL_code) AS m FROM fin_gsl WHERE GSL_code BETWEEN ? AND ?', [gl.rang_start, gl.rang_end]);
+  const max = await one<{ m: number | null }>('SELECT MAX(GSL_code) AS m FROM fin_gsl WHERE GSL_code BETWEEN ? AND ?', [gl.rang_start, gl.rang_end], conn);
   const code = (max?.m ?? gl.rang_start) + 1;
   return code > gl.rang_end ? null : code;
 }
@@ -301,3 +301,50 @@ export async function assertPostable(codes: number[], conn: Conn = pool) {
 export async function subAccounts(parent: number, conn: Conn = pool) {
   return q<{ GSL_code: number; GSL_name: string }>('SELECT GSL_code, GSL_name FROM fin_gsl WHERE parent_code = ? ORDER BY GSL_code', [parent], conn);
 }
+
+// ───────────── Opening balances ─────────────
+
+/**
+ * The account opening balances are posted against (so the trial balance still agrees): "Opening Balances"
+ * under OWNERS CAPITAL. Made the first time it is needed; its code is kept in app_settings.
+ */
+export async function openingContra(c: Conn): Promise<number> {
+  const saved = await one<{ v: string }>("SELECT v FROM app_settings WHERE k = 'opening_gsl'", [], c);
+  if (saved && (await one('SELECT GSL_ID FROM fin_gsl WHERE GSL_code = ?', [Number(saved.v)], c))) return Number(saved.v);
+  const gl = (await one<{ GL_id: number }>('SELECT GL_id FROM fin_gl WHERE rang_start = 4001000', [], c))
+    ?? (await one<{ GL_id: number }>('SELECT GL_id FROM fin_gl WHERE rang_start BETWEEN 4000000 AND 4999999 ORDER BY rang_start LIMIT 1', [], c));
+  if (!gl) throw new Error('Add a capital GL (e.g. OWNERS CAPITAL) in Charts of Accounts first; opening balances are posted against it.');
+  const code = await nextGslCode(gl.GL_id, c);
+  if (!code) throw new Error('The OWNERS CAPITAL GL is full; add a capital GL first.');
+  await exec('INSERT INTO fin_gsl (GL_id, GSL_code, GSL_name, Description, gsl_user) VALUES (?,?,?,?,?)', [gl.GL_id, code, 'Opening Balances', 'Other side of every opening balance (made by the app)', 'system'], c);
+  await exec("INSERT INTO app_settings (k, v) VALUES ('opening_gsl', ?) ON DUPLICATE KEY UPDATE v = VALUES(v)", [String(code)], c);
+  return code;
+}
+
+/** Opening balance of an account: a JV (account Dr or Cr, Opening Balances the other side), sent to Authenticate Vouchers. */
+export async function postOpeningBalance(c: Conn, p: { code: number; amount: number; side: 'Debit' | 'Credit'; date: string; narration: string; user: string }) {
+  const amt = round2(p.amount);
+  if (!(amt > 0)) throw new Error('Opening balance must be more than zero');
+  const contra = await openingContra(c);
+  if (contra === p.code) throw new Error('This is the Opening Balances account itself');
+  const v = await createVoucher(c, { type: 'JV', date: p.date, payee: null, user: p.user, source: 'OPENING' });
+  const text = p.narration.trim() || 'Opening balance';
+  await addItem(c, { id: v.id, type: 'JV', refNo: v.refNo }, { gslCode: p.code, dept: null, description: text, amount: amt, side: p.side, user: p.user });
+  await addItem(c, { id: v.id, type: 'JV', refNo: v.refNo }, { gslCode: contra, dept: null, description: text, amount: amt, side: p.side === 'Debit' ? 'Credit' : 'Debit', user: p.user });
+  await exec("UPDATE fin_vch_mas SET A_T = 'Forward', complete_submition = NOW() WHERE mas_vch_id = ?", [v.id], c);
+  return v;
+}
+
+/** Why a GSL cannot be deleted (null when it can). */
+export async function gslDeleteBlock(code: number): Promise<string | null> {
+  const used = await one<{ n: number }>('SELECT COUNT(*) AS n FROM fin_vch_chld WHERE GSL_code = ?', [code]);
+  if (Number(used?.n) > 0) return `it has ${used!.n} voucher line${Number(used!.n) === 1 ? '' : 's'}`;
+  if (await one('SELECT GSL_ID FROM fin_gsl WHERE parent_code = ? LIMIT 1', [code])) return 'it has sub-accounts';
+  if (Object.values(SYS).includes(code)) return 'the app uses it for automatic entries';
+  if (await one('SELECT id FROM bookings WHERE gsl_code = ? LIMIT 1', [code])) return "it is a customer file's account";
+  if (await one('SELECT id FROM agents WHERE gsl_code = ? LIMIT 1', [code])) return "it is an agent's account";
+  if (await one('SELECT id FROM booking_transfers WHERE from_gsl_code = ? OR to_gsl_code = ? LIMIT 1', [code, code])) return 'a file transfer refers to it';
+  if (await one("SELECT k FROM app_settings WHERE k = 'opening_gsl' AND v = ?", [String(code)])) return 'it is the Opening Balances account';
+  return null;
+}
+

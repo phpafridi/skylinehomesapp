@@ -132,7 +132,16 @@ Charts of Accounts → open a GL → **+ Sub-account** next to a GSL (or pick "S
 A JV item is a **Credit entry** and a **Debit entry** together (credit first). The debit side copies the credit amount and description until you change them, and **+ Add both entries** adds both lines. Each line can still be edited or deleted on its own.
 
 ### Customer profile picture and CNIC picture
-On **New booking** (Customer section) and on a customer's page (**Edit customer details**). Pictures are made smaller in the browser before upload. The profile picture is shown on the customer page and printed on the Application form; the CNIC picture is printed in the CNIC box of the Membership form. Only signed-in staff can see them.
+On **New booking** (Customer section) and any time later in the **Pictures** card on the customer's page (the booking page shows the pictures with a **Change pictures** link). Pictures are made smaller in the browser before upload. The profile picture is shown on the customer page and printed on the Application form; the CNIC picture is printed in the CNIC box of the Membership form. Only signed-in staff can see them.
+
+### Opening balances
+Charts of Accounts → **⋯ More** on an account → **Opening balance** (amount, Debit or Credit, date, narration), or fill "Opening balance (optional)" when adding a GSL. It is made as a JV against **Opening Balances** (created automatically under OWNERS CAPITAL), so the trial balance still agrees, and it goes to Authenticate Vouchers like every voucher.
+
+### Deleting GL and GSL
+Off by default. Turn it on in **Project settings → Accounts**. Then Charts of Accounts has working Delete buttons (GL: next to Rename GL; GSL: in **⋯ More**). Only never-used accounts can be deleted: no voucher lines, no sub-accounts, not a customer file, agent, system or Opening Balances account; a GL only when it has no accounts. Turn it off again when you are done.
+
+### Double-click protection
+Every form locks its buttons (with a small spinner) while it saves, so a double click cannot save twice.
 
 ### Account ledger popup
 On a voucher (the voucher page and its print view), click an account (A/C) to see its ledger in a small window: balance, totals, the last 100 entries and any vouchers not yet authenticated. Needs the Finance Reports permission.

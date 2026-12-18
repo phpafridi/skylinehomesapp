@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { can, requireUser } from '@/lib/auth';
-import { updateCustomer } from '../actions';
+import { updateCustomer, updatePictures } from '../actions';
 import { one, q } from '@/lib/db';
 import { fdate, money } from '@/lib/format';
 import { instStatus } from '@/lib/society';
@@ -42,15 +42,29 @@ export default async function CustomerFile({ params, searchParams }: { params: P
         </div>
       </div>
       <Msg sp={sp} />
+      <section id="pictures" className="card-pad flex flex-col gap-3">
+        <h2>Pictures</h2>
+        {can(user, 'customers.edit') ? (
+          <form action={updatePictures} className="flex flex-col gap-3">
+            <input type="hidden" name="id" value={id} />
+            <div className="flex flex-wrap gap-x-10 gap-y-4">
+              <PhotoInput current={photoUrl} hint="Shown on the customer page and printed on the Application form." />
+              <PhotoInput current={cnicUrl} name="cnic_photo" label="CNIC picture" removeName="remove_cnic_photo" maxPx={1200} wide hint="Printed in the CNIC box of the Membership form." />
+            </div>
+            <button className="btn btn-primary self-start">Save pictures</button>
+          </form>
+        ) : (
+          <div className="flex gap-4">
+            {photoUrl ? <img src={photoUrl} alt="Profile picture" className="w-[88px] h-[104px] rounded-xl object-cover border border-[#D0D5DD]" /> : <span className="muted text-sm">No profile picture</span>}
+            {cnicUrl && <img src={cnicUrl} alt="CNIC picture" className="w-[150px] h-[96px] rounded-xl object-contain border border-[#D0D5DD]" />}
+          </div>
+        )}
+      </section>
       {can(user, 'customers.edit') && (
         <details className="card-pad" open={!!sp.edit}>
           <summary className="cursor-pointer font-semibold">Edit customer details</summary>
           <form action={updateCustomer} className="flex flex-col gap-4 mt-4">
             <input type="hidden" name="id" value={id} />
-            <div className="flex flex-wrap gap-x-8 gap-y-3">
-              <PhotoInput current={photoUrl} hint="Shown on the customer page and printed on the Application form." />
-              <PhotoInput current={cnicUrl} name="cnic_photo" label="CNIC picture" removeName="remove_cnic_photo" maxPx={1200} wide hint="Printed in the CNIC box of the Membership form." />
-            </div>
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
               <label className="label">Name *<input name="name" className="input" defaultValue={String(c.name ?? '')} required /></label>
               <label className="label">Father / husband name<input name="father_name" className="input" defaultValue={String(c.father_name ?? '')} /></label>

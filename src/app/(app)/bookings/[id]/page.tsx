@@ -82,8 +82,15 @@ export default async function BookingPage({ params, searchParams }: { params: Pr
   const open = insts.filter((i) => Number(i.amount) - Number(i.paid_amount) > 0.009);
   const back = `/bookings/${id}`;
 
+  const pics = await q<{ kind: string; v: string }>("SELECT kind, DATE_FORMAT(updated_at, '%Y%m%d%H%i%s') AS v FROM customer_photos WHERE customer_id = ?", [b.customer_id]);
+  const pPhoto = pics.find((x) => x.kind === 'PHOTO'), pCnic = pics.find((x) => x.kind === 'CNIC');
   return (
     <>
+      <div className="flex flex-wrap items-center gap-3 -mb-2">
+        {pPhoto && <img src={`/photo/customer/${b.customer_id}?v=${pPhoto.v}`} alt="Profile picture" className="w-[52px] h-[62px] rounded-lg object-cover border border-[#D0D5DD]" />}
+        {pCnic && <img src={`/photo/customer/${b.customer_id}?kind=cnic&v=${pCnic.v}`} alt="CNIC picture" className="w-[96px] h-[62px] rounded-lg object-contain bg-white border border-[#D0D5DD]" />}
+        {can(user, 'customers.edit') && <Link href={`/customers/${b.customer_id}#pictures`} className="link text-sm">{pPhoto || pCnic ? 'Change pictures' : 'Add profile & CNIC pictures'}</Link>}
+      </div>
       <PageHeader title={`${b.cust} · ${b.reg_no}`} sub={<>S/o {b.father || '—'} · CNIC {b.cnic} · {b.phone1}</>} back={{ href: `/customers/${b.customer_id}`, label: 'Customer file' }}>
         <Badge s={b.status} label={b.status === 'PENDING' ? 'Awaiting approval' : undefined} />
         {can(user, 'customers.edit') && <Link href={`/customers/${b.customer_id}?edit=1`} className="btn btn-sm">Edit customer</Link>}

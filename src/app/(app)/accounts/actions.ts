@@ -5,8 +5,9 @@ import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { can, canAny, canVoucher, requireUser } from '@/lib/auth';
 import { exec, one, q, tx } from '@/lib/db';
-import { RANGE, SYS, addItem, checkBeforeSubmit, createVoucher, isEditable, isVType, nextGslCode, voucherTotals, type VType } from '@/lib/accounts';
+import { RANGE, SYS, addItem, gslDeleteBlock, postOpeningBalance, checkBeforeSubmit, createVoucher, isEditable, isVType, nextGslCode, voucherTotals, type VType } from '@/lib/accounts';
 import { n, toIso } from '@/lib/format';
+import { COA_DELETE, flag } from '@/lib/settings';
 
 const go = (path: string, msg?: { err?: string; ok?: string }): never => {
   const sp = new URLSearchParams();
@@ -321,13 +322,82 @@ async function addGsl__run(fd: FormData) {
   if (!code) code = (await nextGslCode(glId)) ?? 0;
   if (!code || code < gl!.rang_start || code > gl!.rang_end) go(back, { err: `Code must be inside ${gl!.rang_start}–${gl!.rang_end}` });
   if (await one('SELECT GSL_ID FROM fin_gsl WHERE GSL_code = ?', [code])) go(back, { err: `Code ${code} is already used` });
-  await exec('INSERT INTO fin_gsl (GL_id, parent_code, GSL_code, GSL_name, Description, gsl_user) VALUES (?,?,?,?,?,?)', [
-    glId, parent, code, name, String(fd.get('description') || '').trim() || name, user.username,
-  ]);
-  go(back, { ok: parent ? `Sub-account ${code} · ${name} added` : `Account ${code} · ${name} added` });
+  const ob = n(fd.get('ob_amount'));
+  const obDate = ob > 0 ? toIso(String(fd.get('ob_date') || '')) : null;
+  if (ob > 0 && !obDate) go(back + '&f=ob_date', { err: 'Enter the opening balance date' });
+  let vRef = '';
+  try {
+    await tx(async (c) => {
+      await exec('INSERT INTO fin_gsl (GL_id, parent_code, GSL_code, GSL_name, Description, gsl_user) VALUES (?,?,?,?,?,?)', [
+        glId, parent, code, name, String(fd.get('description') || '').trim() || name, user.username,
+      ], c);
+      if (ob > 0) vRef = (await postOpeningBalance(c, { code, amount: ob, side: fd.get('ob_side') === 'Credit' ? 'Credit' : 'Debit', date: obDate!, narration: String(fd.get('ob_narration') || ''), user: user.username })).refNo;
+    });
+  } catch (e) {
+    go(back, { err: (e as Error).message });
+  }
+  go(back, { ok: `${parent ? 'Sub-account' : 'Account'} ${code} · ${name} added${vRef ? ` · opening balance ${vRef} sent to Authenticate Vouchers` : ''}` });
 }
 
 /** Why a GSL cannot get sub-accounts (null when it can). Accounts the app posts to by itself must stay plain accounts. */
+// Opening balance of an existing account (a JV against "Opening Balances", sent to Authenticate Vouchers)
+async function addOpeningBalance__run(fd: FormData) {
+  const user = await requireUser('acc.coa');
+  const code = Number(fd.get('code'));
+  const glId = Number(fd.get('gl_id'));
+  const back = `/accounts/coa?gl=${glId}`;
+  const amount = n(fd.get('ob_amount'));
+  const date = toIso(String(fd.get('ob_date') || ''));
+  if (!(amount > 0)) go(back + '&f=ob_amount', { err: 'Enter the opening balance amount' });
+  if (!date) go(back + '&f=ob_date', { err: 'Enter the opening balance date' });
+  let ref = '';
+  try {
+    ref = (await tx((c) => postOpeningBalance(c, { code, amount, side: fd.get('ob_side') === 'Credit' ? 'Credit' : 'Debit', date: date!, narration: String(fd.get('ob_narration') || ''), user: user.username }))).refNo;
+  } catch (e) {
+    go(back, { err: (e as Error).message });
+  }
+  go(back, { ok: `Opening balance ${ref} for ${code} sent to Authenticate Vouchers` });
+}
+export async function addOpeningBalance(...args: Parameters<typeof addOpeningBalance__run>) {
+  return audited('addOpeningBalance', addOpeningBalance__run, args);
+}
+
+// ───────────── Delete GSL / GL (only when turned on in Settings, and only when nothing uses them) ─────────────
+
+async function deleteGsl__run(fd: FormData) {
+  const user = await requireUser('acc.coa');
+  const code = Number(fd.get('code'));
+  const g = await one<{ GL_id: number; GSL_name: string }>('SELECT GL_id, GSL_name FROM fin_gsl WHERE GSL_code = ?', [code]);
+  const back = g ? `/accounts/coa?gl=${g.GL_id}` : '/accounts/coa';
+  if (!(await flag(COA_DELETE))) go(back, { err: 'Deleting accounts is turned off. A Super Admin can turn it on in Project settings → Accounts.' });
+  if (!g) go(back, { err: 'Account not found' });
+  const why = await gslDeleteBlock(code);
+  if (why) go(back, { err: `${code} · ${g!.GSL_name} cannot be deleted: ${why}.` });
+  await exec('DELETE FROM fin_gsl WHERE GSL_code = ?', [code]);
+  go(back, { ok: `Account ${code} · ${g!.GSL_name} deleted` });
+}
+export async function deleteGsl(...args: Parameters<typeof deleteGsl__run>) {
+  return audited('deleteGsl', deleteGsl__run, args);
+}
+
+async function deleteGl__run(fd: FormData) {
+  const user = await requireUser('acc.coa');
+  const glId = Number(fd.get('gl_id'));
+  const back = `/accounts/coa?gl=${glId}`;
+  if (!(await flag(COA_DELETE))) go(back, { err: 'Deleting accounts is turned off. A Super Admin can turn it on in Project settings → Accounts.' });
+  const gl = await one<{ GL_name: string; rang_start: number; rang_end: number }>('SELECT GL_name, rang_start, rang_end FROM fin_gl WHERE GL_id = ?', [glId]);
+  if (!gl) go('/accounts/coa', { err: 'GL not found' });
+  const n = await one<{ n: number }>('SELECT COUNT(*) AS n FROM fin_gsl WHERE GL_id = ? OR GSL_code BETWEEN ? AND ?', [glId, gl!.rang_start, gl!.rang_end]);
+  if (Number(n?.n) > 0) go(back, { err: `${gl!.GL_name} still has ${n!.n} account${Number(n!.n) === 1 ? '' : 's'}. Delete or move them first.` });
+  const lines = await one<{ n: number }>('SELECT COUNT(*) AS n FROM fin_vch_chld WHERE GSL_code BETWEEN ? AND ?', [gl!.rang_start, gl!.rang_end]);
+  if (Number(lines?.n) > 0) go(back, { err: `${gl!.GL_name} cannot be deleted: vouchers use codes in its range.` });
+  await exec('DELETE FROM fin_gl WHERE GL_id = ?', [glId]);
+  go('/accounts/coa', { ok: `GL ${gl!.GL_name} deleted` });
+}
+export async function deleteGl(...args: Parameters<typeof deleteGl__run>) {
+  return audited('deleteGl', deleteGl__run, args);
+}
+
 async function subAccountBlock(parent: number, glId: number): Promise<string | null> {
   const p = await one<{ GSL_code: number; GSL_name: string; GL_id: number; parent_code: number | null }>('SELECT GSL_code, GSL_name, GL_id, parent_code FROM fin_gsl WHERE GSL_code = ?', [parent]);
   if (!p || p.GL_id !== glId) return 'That account is not in this GL';

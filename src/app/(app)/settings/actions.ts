@@ -7,6 +7,7 @@ import type { PoolConnection as Conn } from 'mysql2/promise';
 import { isUnit, toMarla, type AreaUnit, type Measures } from '@/lib/units';
 import { blockCode, currentProject, logActivity, normPrefix } from '@/lib/project';
 import { n } from '@/lib/format';
+import { COA_DELETE, setFlag } from '@/lib/settings';
 import { sniffImage, validHex } from '@/lib/theme';
 
 const go = (msg: { err?: string; ok?: string }): never => redirect('/settings?' + (msg.err ? 'err=' + encodeURIComponent(msg.err) : 'ok=' + encodeURIComponent(msg.ok!)));
@@ -239,4 +240,15 @@ export async function removeBrandImage(...args: Parameters<typeof removeBrandIma
 }
 export async function saveBlockCodes(...args: Parameters<typeof saveBlockCodes__run>) {
   return audited('saveBlockCodes', saveBlockCodes__run, args);
+}
+
+// Accounts: allow deleting GL / GSL in Charts of Accounts (off by default)
+async function setCoaDelete__run(fd: FormData) {
+  const user = await requireUser('settings.manage');
+  const on = fd.get('allow_coa_delete') === 'on';
+  await setFlag(COA_DELETE, on, user.username);
+  redirect('/settings?ok=' + encodeURIComponent(on ? 'Delete buttons for GL and GSL are now turned on' : 'Delete buttons for GL and GSL are turned off') + '#accounts');
+}
+export async function setCoaDelete(...args: Parameters<typeof setCoaDelete__run>) {
+  return audited('setCoaDelete', setCoaDelete__run, args);
 }

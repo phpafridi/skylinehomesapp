@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import { getTheme, themeCss } from '@/lib/theme';
+import { Suspense } from 'react';
+import SubmitGuard from '@/components/SubmitGuard';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,7 +28,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         {/* hidden sidebar (full screen) is remembered in this browser; set before the page draws so it does not flash */}
         <script dangerouslySetInnerHTML={{ __html: "try{if(localStorage.getItem('skyline-nav')==='hidden')document.documentElement.dataset.nav='hidden'}catch(e){}" }} />
       </head>
-      <body>{children}</body>
+      <body>{children}<Suspense fallback={null}><SubmitGuard /></Suspense></body>
     </html>
   );
 }

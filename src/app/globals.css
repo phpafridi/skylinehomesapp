@@ -59,3 +59,9 @@ html[data-nav='hidden'] #app-nav { display: none; }
 html[data-nav='hidden'] #nav-show { display: inline-flex; }
 @media print { #nav-show { display: none !important; } }
 html[data-nav='hidden'] #app-main { padding-top: 3.75rem; }
+
+/* A form is being saved: its buttons are locked (see SubmitGuard) */
+button[data-busy], input[data-busy] { cursor: progress !important; opacity: .65; position: relative; }
+button[data-busy]::after { content: ''; display: inline-block; width: .85em; height: .85em; margin-left: .5em; vertical-align: -.1em;
+  border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: skyline-spin .7s linear infinite; }
+@keyframes skyline-spin { to { transform: rotate(360deg); } }

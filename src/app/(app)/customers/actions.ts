@@ -27,14 +27,7 @@ async function updateCustomer__run(fd: FormData) {
   const other = await one<{ name: string }>('SELECT name FROM customers WHERE cnic = ? AND id <> ?', [cnic, id]);
   if (other) fail(`This CNIC already belongs to ${other.name}`, 'cnic');
   const age = Number(fd.get('age')) || null;
-  let photo: Awaited<ReturnType<typeof readPhoto>> = null, cnicPic: Awaited<ReturnType<typeof readPhoto>> = null;
-  try { photo = await readPhoto(fd.get('photo')); } catch (e) { fail((e as Error).message, 'photo'); }
-  try { cnicPic = await readPhoto(fd.get('cnic_photo')); } catch (e) { fail('CNIC picture: ' + (e as Error).message, 'cnic_photo'); }
   await tx(async (c) => {
-    if (photo) await savePhoto(id, photo, c);
-    else if (fd.get('remove_photo') === 'on') await removePhoto(id, c);
-    if (cnicPic) await savePhoto(id, cnicPic, c, 'CNIC');
-    else if (fd.get('remove_cnic_photo') === 'on') await removePhoto(id, c, 'CNIC');
     await exec(
       `UPDATE customers SET name=?, father_name=?, cnic=?, gender=?, age=?, phone1=?, phone2=?, address=?, address2=?,
          kin_name=?, kin_father=?, kin_cnic=?, kin_relation=?, kin_phone=? WHERE id=?`,
@@ -53,6 +46,27 @@ async function updateCustomer__run(fd: FormData) {
 }
 
 // Every action is written as name__run and exported through audited() so it lands in the audit log.
+async function updatePictures__run(fd: FormData) {
+  await requireUser('customers.edit');
+  const id = Number(fd.get('id'));
+  const back = `/customers/${id}`;
+  if (!(await one('SELECT id FROM customers WHERE id = ?', [id]))) redirect('/customers?err=' + encodeURIComponent('Customer not found'));
+  let photo: Awaited<ReturnType<typeof readPhoto>> = null, cnicPic: Awaited<ReturnType<typeof readPhoto>> = null;
+  try { photo = await readPhoto(fd.get('photo')); } catch (e) { redirect(`${back}?f=photo&err=` + encodeURIComponent((e as Error).message) + '#pictures'); }
+  try { cnicPic = await readPhoto(fd.get('cnic_photo')); } catch (e) { redirect(`${back}?f=cnic_photo&err=` + encodeURIComponent('CNIC picture: ' + (e as Error).message) + '#pictures'); }
+  const removeP = fd.get('remove_photo') === 'on', removeC = fd.get('remove_cnic_photo') === 'on';
+  if (!photo && !cnicPic && !removeP && !removeC) redirect(`${back}?err=` + encodeURIComponent('Choose a picture to change, or tick Remove') + '#pictures');
+  await tx(async (c) => {
+    if (photo) await savePhoto(id, photo, c); else if (removeP) await removePhoto(id, c);
+    if (cnicPic) await savePhoto(id, cnicPic, c, 'CNIC'); else if (removeC) await removePhoto(id, c, 'CNIC');
+  });
+  const done = [photo ? 'profile picture saved' : removeP ? 'profile picture removed' : '', cnicPic ? 'CNIC picture saved' : removeC ? 'CNIC picture removed' : ''].filter(Boolean).join(', ');
+  redirect(`${back}?ok=` + encodeURIComponent(done.charAt(0).toUpperCase() + done.slice(1)) + '#pictures');
+}
+export async function updatePictures(...args: Parameters<typeof updatePictures__run>) {
+  return audited('updatePictures', updatePictures__run, args);
+}
+
 export async function updateCustomer(...args: Parameters<typeof updateCustomer__run>) {
   return audited('updateCustomer', updateCustomer__run, args);
 }

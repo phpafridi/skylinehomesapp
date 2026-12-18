@@ -3,13 +3,14 @@ import { requireUser } from '@/lib/auth';
 import { q } from '@/lib/db';
 import { currentProject } from '@/lib/project';
 import { Msg, PageHeader } from '@/components/ui';
-import { addBlock, removeBrandImage, saveBlockCodes, saveCategories, saveFeatures, saveProject, saveTheme, uploadBrandImage } from './actions';
+import { addBlock, removeBrandImage, saveBlockCodes, saveCategories, saveFeatures, saveProject, saveTheme, setCoaDelete, uploadBrandImage } from './actions';
 import LandUses, { type LandUse } from '@/components/LandUses';
 import type { AreaUnit } from '@/lib/units';
 import { blockCode, normPrefix } from '@/lib/project';
 import ThemeForm from './ThemeForm';
 import BrandMark from '@/components/BrandMark';
 import { PRESETS, getTheme } from '@/lib/theme';
+import { COA_DELETE, flag } from '@/lib/settings';
 
 export default async function Settings({ searchParams }: { searchParams: Promise<{ err?: string; ok?: string }> }) {
   await requireUser('settings.manage');
@@ -17,6 +18,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   if (!p) return <div className="card-pad">No project yet. <Link href="/setup" className="link">Set one up</Link>.</div>;
   const sp = await searchParams;
   const theme = await getTheme();
+  const coaDelete = await flag(COA_DELETE);
   const plotCount = Number((await q<{ n: number }>('SELECT COUNT(*) AS n FROM plots WHERE project_id = ?', [p.id]))[0]?.n || 0);
   const [uses, plotArea] = await Promise.all([
     q<{ name: string; kind: LandUse['kind']; area_kanal: number; area_value: number | null; area_unit: AreaUnit; notes: string | null }>('SELECT name, kind, area_kanal, area_value, area_unit, notes FROM project_land_uses WHERE project_id = ? ORDER BY id', [p.id]),
@@ -38,6 +40,18 @@ export default async function Settings({ searchParams }: { searchParams: Promise
         <div><h2>Land profile &amp; land purchases</h2><p className="text-sm muted">Measures, total land, land cost, buying more land and land use are on the Society profile page.</p></div>
         <Link href="/society" className="btn">Open Society profile</Link>
       </div>
+      <section id="accounts" className="card-pad flex flex-col gap-3">
+        <div><h2>Accounts</h2><p className="text-sm muted">Safety switches for Charts of Accounts.</p></div>
+        <form action={setCoaDelete} className="flex flex-col gap-3">
+          <label className="flex items-start gap-2.5 text-sm">
+            <input type="checkbox" name="allow_coa_delete" defaultChecked={coaDelete} className="w-4 h-4 mt-0.5 accent-brand" />
+            <span><b>Allow deleting GL and GSL</b> <span className="muted">(off by default)</span>
+              <span className="block text-xs muted">When on, Charts of Accounts shows working Delete buttons. Only accounts that were never used can be deleted (no voucher lines, no sub-accounts, not a customer file, agent or system account), and a GL only when it has no accounts. Turn it off again when you are done.</span></span>
+          </label>
+          <button className="btn btn-primary btn-sm self-start">Save</button>
+        </form>
+      </section>
+
       <section id="theme" className="card-pad flex flex-col gap-5">
         <div><h2>Theme</h2><p className="text-sm muted">Colours, logo and icon for the whole app and the printed documents.</p></div>
         <ThemeForm action={saveTheme} color={theme.color} accent={theme.accent} presets={PRESETS} name={p.name} />
