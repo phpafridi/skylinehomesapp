@@ -701,3 +701,12 @@ ALTER TABLE customer_photos
   ADD COLUMN kind ENUM('PHOTO','CNIC') NOT NULL DEFAULT 'PHOTO' AFTER customer_id,
   DROP PRIMARY KEY,
   ADD PRIMARY KEY (customer_id, kind);
+
+-- ───────── Included from migrations/016_payment_reversal.sql ─────────
+-- 016: reversing a wrong receipt. The reversal is a minus receipt linked to the one it cancels,
+-- so totals and reports stay right and the history keeps both lines.
+
+ALTER TABLE payments
+  ADD COLUMN reverses_id INT NULL AFTER from_voucher,
+  ADD COLUMN reverse_reason VARCHAR(255) NULL AFTER reverses_id,
+  ADD INDEX idx_pay_reverses (reverses_id);

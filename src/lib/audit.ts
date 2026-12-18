@@ -26,7 +26,7 @@ const LABELS: Record<string, string> = {
   renameDepartment: 'COA: edit department',
   setGlDepartment: 'COA: set GL department',
   login: 'Login', logout: 'Logout', createFirstAdmin: 'Create first admin', createProject: 'Create project', switchProject: 'Switch project',
-  generateVoucher: 'Voucher: generate', addVoucherItem: 'Voucher: add item', addJvEntries: 'Voucher: add JV entries', updatePictures: 'Customer: pictures', addOpeningBalance: 'Accounts: opening balance', deleteGsl: 'Accounts: delete GSL', deleteGl: 'Accounts: delete GL', setCoaDelete: 'Settings: allow GL/GSL delete', editVoucherItem: 'Voucher: edit item', deleteVoucherItem: 'Voucher: delete item',
+  generateVoucher: 'Voucher: generate', addVoucherItem: 'Voucher: add item', addJvEntries: 'Voucher: add JV entries', updatePictures: 'Customer: pictures', addOpeningBalance: 'Accounts: opening balance', reversePaymentAction: 'Payment: reverse receipt', deleteGsl: 'Accounts: delete GSL', deleteGl: 'Accounts: delete GL', setCoaDelete: 'Settings: allow GL/GSL delete', editVoucherItem: 'Voucher: edit item', deleteVoucherItem: 'Voucher: delete item',
   updateVoucherHeader: 'Voucher: edit details', submitVoucher: 'Voucher: submit', trashVoucher: 'Voucher: trash', authenticateVoucher: 'Voucher: authenticate / cancel',
   reopenVoucher: 'Voucher: reopen', resolveError: 'Error log: resolve', addGl: 'COA: add GL', addGsl: 'COA: add GSL', renameGsl: 'COA: rename GSL', renameGl: 'COA: rename GL',
   addDepartment: 'COA: add department', createBooking: 'Booking: create', decideBooking: 'Booking: decide', approveBookingAction: 'Booking: approve', rejectBookingAction: 'Booking: reject',

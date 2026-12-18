@@ -134,6 +134,13 @@ A JV item is a **Credit entry** and a **Debit entry** together (credit first). T
 ### Customer profile picture and CNIC picture
 On **New booking** (Customer section) and any time later in the **Pictures** card on the customer's page (the booking page shows the pictures with a **Change pictures** link). Pictures are made smaller in the browser before upload. The profile picture is shown on the customer page and printed on the Application form; the CNIC picture is printed in the CNIC box of the Membership form. Only signed-in staff can see them.
 
+### Reversing a wrong receipt
+Booking page → Receipts → **Reverse** (permission "Reverse wrong receipts"; Super Admin has it, give it to other roles in Users & roles). A reason is required. The app:
+- adds a minus receipt linked to the original (both stay in the history; totals and reports net to zero),
+- makes the instalments it paid unpaid again,
+- its voucher: not authenticated yet → moved to Deleted Logs; authenticated → a reversal JV (every line swapped) goes to Authenticate Vouchers.
+Then receive the payment again with the right amount, account or mode. Receipts that came from a voucher made in Accounts are fixed by reopening or trashing that voucher instead (the file follows it).
+
 ### Opening balances
 Charts of Accounts → **⋯ More** on an account → **Opening balance** (amount, Debit or Credit, date, narration), or fill "Opening balance (optional)" when adding a GSL. It is made as a JV against **Opening Balances** (created automatically under OWNERS CAPITAL), so the trial balance still agrees, and it goes to Authenticate Vouchers like every voucher.
 
@@ -238,6 +245,7 @@ mysql -u root -p skyline < database/migrations/012_land_purchases.sql
 mysql -u root -p skyline < database/migrations/013_transfer_accounts.sql
 mysql -u root -p skyline < database/migrations/014_subaccounts_photos.sql
 mysql -u root -p skyline < database/migrations/015_cnic_picture.sql
+mysql -u root -p skyline < database/migrations/016_payment_reversal.sql
 ```
 Easier: `npm run db:migrate` (or **Database → Apply updates** in the app) runs only the ones you are missing.
 A new install only needs `schema.sql`, which already includes them.

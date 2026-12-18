@@ -1,6 +1,7 @@
 import 'server-only';
 import type { PoolConnection } from 'mysql2/promise';
-import { exec, one, q, tx } from './db';
+import { exec, nextCounter, one, q, tx } from './db';
+import { createVoucher } from './accounts';
 import { PAYMENT_MODES, round2, todayIso } from './format';
 import { postEntry } from './entries';
 import { receivePaymentTx } from './society';
@@ -264,6 +265,8 @@ export async function postRecordEntry(kind: 'payment' | 'refund' | 'commission_p
     const r = await one<{ voucher_id: number | null; date: string }>(`SELECT voucher_id, date FROM ${table} WHERE id = ? FOR UPDATE`, [id], c);
     if (!r) throw new Error('Record not found');
     if (r.voucher_id) throw new Error('This record already has a voucher');
+    if (kind === 'payment' && (await one('SELECT id FROM payments WHERE id = ? AND (reverses_id IS NOT NULL OR id IN (SELECT reverses_id FROM payments WHERE reverses_id IS NOT NULL))', [id], c)))
+      throw new Error('This receipt was reversed, so no voucher is made for it');
     const payee = kind === 'commission_payment'
       ? (await one<{ name: string }>('SELECT a.name FROM commission_payments p JOIN agents a ON a.id = p.agent_id WHERE p.id = ?', [id], c))?.name
       : (await one<{ name: string }>(`SELECT cu.name FROM ${table} t JOIN bookings b ON b.id = t.booking_id JOIN customers cu ON cu.id = b.customer_id WHERE t.id = ?`, [id], c))?.name;
@@ -352,5 +355,92 @@ export async function replanBooking(p: { bookingId: number; startDate: string; a
     }
     await log(c, p.user, 'Plan changed', `${b.reg_no} · Rs ${info.toPlan.toLocaleString('en-US')} over ${p.months} months from ${p.startDate}${p.reason ? ' · ' + p.reason : ''}`);
     return { rows: plan.rows.length, toPlan: info.toPlan };
+  });
+}
+
+// ───────────── Reverse a wrong receipt ─────────────
+
+/**
+ * Cancel a receipt that was entered wrongly (wrong amount, account, mode or file).
+ * - A minus receipt is added (linked to the original), taking back exactly what the original paid on each installment.
+ * - Its voucher: still pending → moved to Deleted Logs; already authenticated → a reversal JV (lines swapped) is sent
+ *   to Authenticate Vouchers. The correct payment is then received again as normal.
+ */
+export async function reversePayment(p: { paymentId: number; reason: string; user: string }) {
+  return tx(async (c) => {
+    const pay = await one<{ id: number; booking_id: number; receipt_no: number; amount: number; mode: string; bank_gsl_code: number | null; drawn_bank: string | null; instrument_no: string | null;
+      is_registration_fee: number; is_transfer_fee: number; received_from: string | null; voucher_id: number | null; adj_gsl_code: number | null; adj_description: string | null; from_voucher: number; reverses_id: number | null }>(
+      'SELECT * FROM payments WHERE id = ? FOR UPDATE', [p.paymentId], c);
+    if (!pay) throw new Error('Receipt not found');
+    const rno = String(pay.receipt_no).padStart(4, '0');
+    if (pay.reverses_id) throw new Error(`Receipt ${rno} is itself a reversal`);
+    if (Number(pay.amount) <= 0) throw new Error(`Receipt ${rno} is not money received`);
+    if (pay.from_voucher) throw new Error(`Receipt ${rno} came from a voucher made in Accounts. Reopen or trash that voucher in Accounts instead; the file follows it.`);
+    const done = await one<{ receipt_no: number }>('SELECT receipt_no FROM payments WHERE reverses_id = ?', [pay.id], c);
+    if (done) throw new Error(`Receipt ${rno} was already reversed (receipt ${String(done.receipt_no).padStart(4, '0')})`);
+    const b = await one<{ status: string; reg_no: string }>('SELECT status, reg_no FROM bookings WHERE id = ? FOR UPDATE', [pay.booking_id], c);
+    if (!b || !['PENDING', 'APPROVED'].includes(b.status)) throw new Error('Receipts can only be reversed on pending or approved files');
+    const reason = p.reason.trim().slice(0, 200);
+    if (reason.length < 3) throw new Error('Write why this receipt is being reversed');
+
+    // the voucher
+    let vNote = 'it had no voucher';
+    let revVoucher: number | null = null;
+    if (pay.voucher_id) {
+      const v = await one<{ RefNo: string; vchr_type: string; A_T: string | null; VoucherDate: string }>('SELECT RefNo, vchr_type, A_T, VoucherDate FROM fin_vch_mas WHERE mas_vch_id = ? FOR UPDATE', [pay.voucher_id], c);
+      const lines = await q<{ GSL_code: number; GSL: string; Department: number | null; Description: string; Debit: number; Credit: number }>(
+        'SELECT GSL_code, GSL, Department, Description, Debit, Credit FROM fin_vch_chld WHERE mas_vch_id = ? ORDER BY chld_vch_id', [pay.voucher_id], c);
+      if (!v || v.A_T === 'Trashed') vNote = `its voucher ${v?.RefNo ?? ''} was already in Deleted Logs`.trim();
+      else if (v.A_T === 'Yes') {
+        const r = await createVoucher(c, { type: 'JV', date: todayIso(), payee: pay.received_from, user: p.user, source: 'REVERSAL' });
+        for (const l of lines) {
+          const amt = Number(l.Debit) || Number(l.Credit);
+          if (!(amt > 0)) continue;
+          await exec('INSERT INTO fin_vch_chld (mas_vch_id, GSL_code, RefNo, Department, GSL, Description, Debit, Credit, payee, pair_id, user) VALUES (?,?,?,?,?,?,?,?,?,?,?)', [
+            r.id, l.GSL_code, r.refNo, l.Department, l.GSL, `Reversal of ${v.RefNo} (receipt ${rno}): ${reason}`.slice(0, 250),
+            Number(l.Credit) || 0, Number(l.Debit) || 0, pay.received_from, 1, p.user], c);
+        }
+        await exec("UPDATE fin_vch_mas SET A_T = 'Forward', complete_submition = NOW() WHERE mas_vch_id = ?", [r.id], c);
+        revVoucher = r.id;
+        vNote = `reversal voucher ${r.refNo} sent to Authenticate Vouchers`;
+      } else {
+        await exec("UPDATE fin_vch_mas SET A_T = 'Trashed', Authenticate = ?, complete_submition = NOW() WHERE mas_vch_id = ?", [p.user, pay.voucher_id], c);
+        await exec('INSERT INTO fin_vch_deleted_log (mas_vch_id, RefNo, vchr_type, action, details, by_user) VALUES (?,?,?,?,?,?)', [
+          pay.voucher_id, v.RefNo, v.vchr_type, 'Trashed (receipt reversed)',
+          `Receipt ${rno} reversed: ${reason}\n` + lines.map((l) => `${l.GSL_code} ${l.GSL} | ${l.Description} | Dr ${l.Debit} Cr ${l.Credit}`).join('\n'), p.user], c);
+        vNote = `its voucher ${v.RefNo} was not authenticated yet, so it was moved to Deleted Logs`;
+      }
+    }
+
+    // the minus receipt, taking back exactly what the original paid
+    const receiptNo = await nextCounter('receipt', c);
+    const { insertId } = await exec(
+      `INSERT INTO payments (receipt_no, booking_id, date, amount, mode, bank_gsl_code, drawn_bank, instrument_no, on_account, is_registration_fee, is_transfer_fee,
+         received_from, received_by_name, voucher_id, adj_gsl_code, adj_description, from_voucher, reverses_id, reverse_reason)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?)`,
+      [receiptNo, pay.booking_id, todayIso(), -Number(pay.amount), pay.mode, pay.bank_gsl_code, pay.drawn_bank, pay.instrument_no,
+        `Reversal of receipt ${rno}: ${reason}`.slice(0, 200), pay.is_registration_fee, pay.is_transfer_fee, pay.received_from, p.user, revVoucher,
+        pay.adj_gsl_code, pay.adj_description, pay.id, reason], c);
+    const allocs = await q<{ installment_id: number; amount: number }>('SELECT installment_id, amount FROM payment_allocations WHERE payment_id = ?', [pay.id], c);
+    for (const a of allocs) {
+      await exec('UPDATE installments SET paid_amount = GREATEST(0, paid_amount - ?) WHERE id = ?', [a.amount, a.installment_id], c);
+      await exec('INSERT INTO payment_allocations (payment_id, installment_id, amount) VALUES (?,?,?)', [insertId, a.installment_id, -Number(a.amount)], c);
+    }
+    // Receipts saved before this version did not record their instalments: take the rest back from the newest paid
+    // instalments first (receipts pay the oldest first, so this mirrors them). Fees never paid instalments.
+    let rest = round2(Number(pay.amount) - allocs.reduce((t, a) => t + Number(a.amount), 0));
+    if (rest > 0.009 && !pay.is_registration_fee && !pay.is_transfer_fee) {
+      const insts = await q<{ id: number; paid_amount: number }>('SELECT id, paid_amount FROM installments WHERE booking_id = ? ORDER BY seq DESC FOR UPDATE', [pay.booking_id], c);
+      for (const i of insts) {
+        if (rest <= 0.009) break;
+        const take = round2(Math.min(rest, Number(i.paid_amount)));
+        if (take <= 0.009) continue;
+        await exec('UPDATE installments SET paid_amount = paid_amount - ? WHERE id = ?', [take, i.id], c);
+        await exec('INSERT INTO payment_allocations (payment_id, installment_id, amount) VALUES (?,?,?)', [insertId, i.id, -take], c);
+        rest = round2(rest - take);
+      }
+    }
+    await log(c, p.user, 'Receipt reversed', `${b.reg_no} · receipt ${rno} · Rs ${Number(pay.amount).toLocaleString('en-US')} · ${reason}`);
+    return { receiptNo, original: rno, amount: Number(pay.amount), vNote };
   });
 }

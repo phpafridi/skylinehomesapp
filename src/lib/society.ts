@@ -145,6 +145,8 @@ export async function receivePaymentTx(c: PoolConnection, p: PaymentInput) {
         p.isRegistrationFee ? 1 : 0, p.isTransferFee ? 1 : 0, p.receivedFrom?.trim() || null, p.userName, v?.id ?? null, p.mode === 'ADJUSTMENT' ? p.adjGslCode ?? null : null, p.mode === 'ADJUSTMENT' ? p.adjDescription?.trim() ?? null : null],
       c,
     );
+    // remember which instalments this receipt paid (needed to reverse it exactly)
+    for (const x of alloc) await exec('INSERT INTO payment_allocations (payment_id, installment_id, amount) VALUES (?,?,?)', [insertId, x.id, x.amt], c);
     await exec('INSERT INTO activity_log (user_name, action, message) VALUES (?,?,?)', [
       p.userName, 'Payment received', `Receipt ${String(receiptNo).padStart(4, '0')} · Rs ${amount.toLocaleString('en-US')} ${PAYMENT_MODES[p.mode]} · ${payer} (${b.reg_no})${v ? ' · ' + v.refNo : ' · not posted yet'}`,
     ], c);

@@ -19,7 +19,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const weekIso = week.toISOString().slice(0, 10);
   const [plots, month, overdue, pendingB, fwd, cash, bank, due, cats, activity] = await Promise.all([
     q<{ status: string; c: number }>('SELECT status, COUNT(*) AS c FROM plots WHERE project_id = ? GROUP BY status', [project.id]),
-    one<{ s: number; c: number }>('SELECT COALESCE(SUM(pm.amount),0) AS s, COUNT(*) AS c FROM payments pm JOIN bookings b ON b.id = pm.booking_id WHERE b.project_id = ? AND pm.date >= ?', [project.id, t.slice(0, 8) + '01']),
+    one<{ s: number; c: number }>('SELECT COALESCE(SUM(pm.amount),0) AS s, SUM(pm.amount > 0 AND pm.reverses_id IS NULL AND NOT EXISTS (SELECT 1 FROM payments rv WHERE rv.reverses_id = pm.id)) AS c FROM payments pm JOIN bookings b ON b.id = pm.booking_id WHERE b.project_id = ? AND pm.date >= ?', [project.id, t.slice(0, 8) + '01']),
     one<{ c: number; s: number }>("SELECT COUNT(*) AS c, COALESCE(SUM(i.amount - i.paid_amount),0) AS s FROM installments i JOIN bookings b ON b.id = i.booking_id WHERE b.project_id = ? AND b.status = 'APPROVED' AND i.due_date < ? AND i.amount - i.paid_amount > 0.009", [project.id, t]),
     one<{ c: number }>("SELECT COUNT(*) AS c FROM bookings WHERE project_id = ? AND status = 'PENDING'", [project.id]),
     one<{ c: number }>("SELECT COUNT(*) AS c FROM fin_vch_mas WHERE A_T = 'Forward'"),

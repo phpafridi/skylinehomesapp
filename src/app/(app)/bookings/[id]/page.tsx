@@ -10,7 +10,7 @@ import MoneyOutForm from '@/components/MoneyOutForm';
 import EntryBox from '@/components/EntryBox';
 import { syncBookingFromLedger } from '@/lib/filesync';
 import GslSearch from '@/components/GslSearch';
-import { createFileAccount, linkFileAccount, possessionAction, refundAction } from '../file-actions';
+import { createFileAccount, linkFileAccount, possessionAction, refundAction, reversePaymentAction } from '../file-actions';
 import { accountOptions, cashCode, suggestSale } from '@/lib/suggest-server';
 import { Badge, Msg, PageHeader } from '@/components/ui';
 import PaymentForm from '@/components/PaymentForm';
@@ -31,7 +31,7 @@ export default async function BookingPage({ params, searchParams }: { params: Pr
   if (!b) notFound();
   const [insts, pays, banks] = await Promise.all([
     q<InstRow>('SELECT * FROM installments WHERE booking_id = ? ORDER BY seq', [id]),
-    q<{ id: number; receipt_no: number; date: string; amount: number; mode: string; on_account: string; is_registration_fee: number; received_by_name: string; RefNo: string | null; voucher_id: number | null; A_T: string | null; adj_description: string | null; from_voucher: number }>(
+    q<{ id: number; receipt_no: number; date: string; amount: number; mode: string; on_account: string; is_registration_fee: number; received_by_name: string; RefNo: string | null; voucher_id: number | null; A_T: string | null; adj_description: string | null; from_voucher: number; reverses_id: number | null; reverse_reason: string | null }>(
       'SELECT p.*, m.RefNo, m.A_T FROM payments p LEFT JOIN fin_vch_mas m ON m.mas_vch_id = p.voucher_id WHERE p.booking_id = ? ORDER BY p.id DESC',
       [id],
     ),
@@ -82,6 +82,7 @@ export default async function BookingPage({ params, searchParams }: { params: Pr
   const open = insts.filter((i) => Number(i.amount) - Number(i.paid_amount) > 0.009);
   const back = `/bookings/${id}`;
 
+  const canReverse = can(user, 'payments.reverse');
   const pics = await q<{ kind: string; v: string }>("SELECT kind, DATE_FORMAT(updated_at, '%Y%m%d%H%i%s') AS v FROM customer_photos WHERE customer_id = ?", [b.customer_id]);
   const pPhoto = pics.find((x) => x.kind === 'PHOTO'), pCnic = pics.find((x) => x.kind === 'CNIC');
   return (
@@ -281,13 +282,41 @@ export default async function BookingPage({ params, searchParams }: { params: Pr
           <table className="tbl min-w-[720px]">
             <thead><tr><th>Receipt #</th><th>Date</th><th>On account of</th><th>Mode</th><th className="num">Amount</th><th>Voucher</th><th>By</th><th></th></tr></thead>
             <tbody>
-              {pays.map((p) => (
-                <tr key={p.id}>
-                  <td className="font-semibold">{String(p.receipt_no).padStart(4, '0')}</td><td>{fdate(p.date)}</td><td>{p.on_account}{p.adj_description && <div className="text-xs muted">{p.adj_description}</div>}</td><td>{PAYMENT_MODES[p.mode]}{p.from_voucher ? <div><span className="badge b-blue">From Accounts</span></div> : null}</td>
-                  <td className={`num ${Number(p.amount) < 0 ? 'text-[#B42318]' : ''}`}>{money(p.amount)}</td><td>{p.voucher_id ? <Link href={`/print/voucher/${p.voucher_id}`} target="_blank" className="link">{p.RefNo}</Link> : vu ? <Link href={postLink('payment', p.id)} className="link">Post entry</Link> : <span className="badge b-amber">Not posted</span>}{p.voucher_id && p.A_T === 'Forward' && <div className="text-xs muted">awaiting authentication</div>}</td><td>{p.received_by_name}</td>
-                  <td>{Number(p.amount) > 0 && <Link href={`/print/receipt/${p.id}`} target="_blank" className="btn btn-sm">Print</Link>}</td>
+              {pays.map((p) => {
+                const reversedBy = pays.find((x) => x.reverses_id === p.id);
+                const isRev = !!p.reverses_id;
+                const rno = String(p.receipt_no).padStart(4, '0');
+                const canRev = canReverse && !isRev && !reversedBy && Number(p.amount) > 0 && !p.from_voucher && ['PENDING', 'APPROVED'].includes(b.status);
+                return (
+                <tr key={p.id} className={reversedBy ? 'opacity-60' : ''}>
+                  <td className="font-semibold">{rno}
+                    {reversedBy && <div><span className="badge b-red">Reversed · {String(reversedBy.receipt_no).padStart(4, '0')}</span></div>}
+                    {isRev && <div><span className="badge b-amber">Reversal</span></div>}</td><td>{fdate(p.date)}</td><td>{p.on_account}{p.adj_description && <div className="text-xs muted">{p.adj_description}</div>}</td><td>{PAYMENT_MODES[p.mode]}{p.from_voucher ? <div><span className="badge b-blue">From Accounts</span></div> : null}</td>
+                  <td className={`num ${Number(p.amount) < 0 ? 'text-[#B42318]' : ''}`}>{money(p.amount)}</td><td>{p.voucher_id ? <Link href={`/print/voucher/${p.voucher_id}`} target="_blank" className="link">{p.RefNo}</Link> : isRev || reversedBy ? <span className="muted">—</span> : vu ? <Link href={postLink('payment', p.id)} className="link">Post entry</Link> : <span className="badge b-amber">Not posted</span>}{p.voucher_id && p.A_T === 'Forward' && <div className="text-xs muted">awaiting authentication</div>}{p.voucher_id && p.A_T === 'Trashed' && <div className="text-xs muted">in Deleted Logs</div>}</td><td>{p.received_by_name}</td>
+                  <td className="whitespace-nowrap text-right">
+                    {Number(p.amount) > 0 && <Link href={`/print/receipt/${p.id}`} target="_blank" className="btn btn-sm">Print</Link>}
+                    {canRev && (
+                      <details className="relative inline-block ml-1.5">
+                        <summary className="btn btn-sm list-none text-[#B42318]">Reverse</summary>
+                        <form action={reversePaymentAction} className="absolute right-0 z-20 mt-1 w-[24rem] max-w-[90vw] card p-4 shadow-xl text-left whitespace-normal flex flex-col gap-2.5">
+                          <input type="hidden" name="booking_id" value={id} />
+                          <input type="hidden" name="payment_id" value={p.id} />
+                          <b className="text-sm">Reverse receipt {rno} · {money(p.amount)}</b>
+                          <ul className="text-xs muted list-disc pl-4 flex flex-col gap-1">
+                            <li>A minus receipt cancels it, and the instalments it paid become unpaid again.</li>
+                            <li>{!p.voucher_id ? 'It has no voucher, so nothing changes in Accounts.' : p.A_T === 'Yes' ? `Its voucher ${p.RefNo} is authenticated: a reversal JV (lines swapped) goes to Authenticate Vouchers.` : p.A_T === 'Trashed' ? `Its voucher ${p.RefNo} is already in Deleted Logs.` : `Its voucher ${p.RefNo} is not authenticated yet, so it moves to Deleted Logs.`}</li>
+                            <li>Then receive the payment again with the right amount, account or mode.</li>
+                          </ul>
+                          <label className="label text-xs">Why? *<input name="reason" className="input-sm" required minLength={3} placeholder="e.g. wrong bank account picked" aria-label="Reason for reversal" /></label>
+                          <button className="btn btn-sm bg-[#B42318] text-white border-[#B42318] self-start">Reverse receipt {rno}</button>
+                        </form>
+                      </details>
+                    )}
+                    {isRev && p.reverse_reason && <div className="text-xs muted whitespace-normal max-w-[14rem] ml-auto">{p.reverse_reason}</div>}
+                  </td>
                 </tr>
-              ))}
+                );
+              })}
               {pays.length === 0 && <tr><td colSpan={8} className="text-center muted py-6">No payments yet.</td></tr>}
             </tbody>
           </table>

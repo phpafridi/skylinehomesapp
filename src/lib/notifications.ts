@@ -17,6 +17,7 @@ const ACTIONS: Record<string, { kind: NoteKind; title: string }> = {
   'Possession: update': { kind: 'booking', title: 'Possession updated' },
   'Payment: receive': { kind: 'payment', title: 'Payment received' },
   'Refund: pay': { kind: 'payment', title: 'Refund paid' },
+  'Payment: reverse receipt': { kind: 'payment', title: 'Receipt reversed' },
   'Commission: pay': { kind: 'payment', title: 'Commission paid' },
   'Voucher: submit': { kind: 'voucher', title: 'Voucher waiting for authentication' },
   'Voucher: reopen': { kind: 'admin', title: 'Voucher reopened' },

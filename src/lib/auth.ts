@@ -24,6 +24,7 @@ export const PERMISSIONS: { key: string; label: string; group: string }[] = [
   { key: 'customers.view', label: 'View customers & bookings', group: 'Plots & bookings' },
   { key: 'payments.receive', label: 'Receive payments & print receipts', group: 'Payments' },
   { key: 'payments.view', label: 'View collections', group: 'Payments' },
+  { key: 'payments.reverse', label: 'Reverse wrong receipts', group: 'Payments' },
   { key: 'files.transfer', label: 'Transfer files', group: 'Files' },
   { key: 'files.cancel', label: 'Cancel files', group: 'Files' },
   { key: 'refunds.pay', label: 'Pay refunds', group: 'Files' },

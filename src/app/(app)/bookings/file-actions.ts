@@ -2,9 +2,10 @@
 import { audited } from '@/lib/audit';
 import { redirect } from 'next/navigation';
 import { requireUser } from '@/lib/auth';
-import { cancelFile, payRefund, replanBooking, setPossession, transferFile } from '@/lib/files';
+import { cancelFile, payRefund, replanBooking, reversePayment, setPossession, transferFile } from '@/lib/files';
 import { can } from '@/lib/auth';
-import { n, toIso } from '@/lib/format';
+import { money, n, toIso } from '@/lib/format';
+import { one } from '@/lib/db';
 import { readEntry } from '@/lib/entries';
 import { cashCode, fileInfo, suggestCancel, suggestRefund } from '@/lib/suggest-server';
 import { receiptEntry, receiptLabel } from '@/lib/suggest';
@@ -84,6 +85,25 @@ async function transferAction__run(fd: FormData) {
 }
 
 const canPlan = (user: Parameters<typeof can>[0]) => can(user, 'files.transfer') || can(user, 'bookings.price');
+
+async function reversePaymentAction__run(fd: FormData) {
+  const user = await requireUser('payments.reverse');
+  const id = Number(fd.get('booking_id'));
+  const paymentId = Number(fd.get('payment_id'));
+  const reason = String(fd.get('reason') || '').trim();
+  const own = await one<{ id: number }>('SELECT id FROM payments WHERE id = ? AND booking_id = ?', [paymentId, id]);
+  if (!own) go(`/bookings/${id}`, { err: 'Receipt not found on this file' });
+  let r: Awaited<ReturnType<typeof reversePayment>> | null = null;
+  try {
+    r = await reversePayment({ paymentId, reason, user: user.username });
+  } catch (e) {
+    go(`/bookings/${id}`, { err: (e as Error).message });
+  }
+  go(`/bookings/${id}`, { ok: `Receipt ${r!.original} (${money(r!.amount)}) reversed by receipt ${String(r!.receiptNo).padStart(4, '0')}; ${r!.vNote}. Now receive the correct payment.` });
+}
+export async function reversePaymentAction(...args: Parameters<typeof reversePaymentAction__run>) {
+  return audited('reversePaymentAction', reversePaymentAction__run, args);
+}
 
 async function replanAction__run(fd: FormData) {
   const user = await requireUser();
