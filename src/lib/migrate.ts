@@ -28,6 +28,7 @@ const SIGNS: Record<string, string> = {
   '012': "SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'land_purchases'",
   '013': "SELECT COUNT(*) AS n FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'booking_transfers' AND column_name = 'to_gsl_code'",
   '014': "SELECT COUNT(*) AS n FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'fin_gsl' AND column_name = 'parent_code'",
+  '015': "SELECT COUNT(*) AS n FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'customer_photos' AND column_name = 'kind'",
 };
 
 export async function connect(): Promise<Connection> {

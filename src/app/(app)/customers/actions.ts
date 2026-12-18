@@ -27,11 +27,14 @@ async function updateCustomer__run(fd: FormData) {
   const other = await one<{ name: string }>('SELECT name FROM customers WHERE cnic = ? AND id <> ?', [cnic, id]);
   if (other) fail(`This CNIC already belongs to ${other.name}`, 'cnic');
   const age = Number(fd.get('age')) || null;
-  let photo: Awaited<ReturnType<typeof readPhoto>> = null;
+  let photo: Awaited<ReturnType<typeof readPhoto>> = null, cnicPic: Awaited<ReturnType<typeof readPhoto>> = null;
   try { photo = await readPhoto(fd.get('photo')); } catch (e) { fail((e as Error).message, 'photo'); }
+  try { cnicPic = await readPhoto(fd.get('cnic_photo')); } catch (e) { fail('CNIC picture: ' + (e as Error).message, 'cnic_photo'); }
   await tx(async (c) => {
     if (photo) await savePhoto(id, photo, c);
     else if (fd.get('remove_photo') === 'on') await removePhoto(id, c);
+    if (cnicPic) await savePhoto(id, cnicPic, c, 'CNIC');
+    else if (fd.get('remove_cnic_photo') === 'on') await removePhoto(id, c, 'CNIC');
     await exec(
       `UPDATE customers SET name=?, father_name=?, cnic=?, gender=?, age=?, phone1=?, phone2=?, address=?, address2=?,
          kin_name=?, kin_father=?, kin_cnic=?, kin_relation=?, kin_phone=? WHERE id=?`,

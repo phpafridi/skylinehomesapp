@@ -26,12 +26,18 @@ const securityHeaders = [
   ...(dev || process.env.INSECURE_COOKIE === '1' ? [] : [{ key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains' }]),
 ];
 
+// The ledger popup is shown inside this site's own pages only (same-origin frame), nowhere else.
+const popupHeaders = [
+  { key: 'Content-Security-Policy', value: csp.replace("frame-ancestors 'none'", "frame-ancestors 'self'") },
+  { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
+];
+
 const nextConfig = {
   poweredByHeader: false,
   serverExternalPackages: ['mysql2'],
   experimental: { serverActions: { bodySizeLimit: '2mb' } },
   async headers() {
-    return [{ source: '/:path*', headers: securityHeaders }];
+    return [{ source: '/:path*', headers: securityHeaders }, { source: '/popup/:path*', headers: popupHeaders }];
   },
 };
 export default nextConfig;

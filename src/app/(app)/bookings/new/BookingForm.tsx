@@ -83,7 +83,10 @@ export default function BookingForm({ plots, features, agents, canDiscount, poss
         {state.error && <div className="alert-err">{state.error}</div>}<ErrorFocus message={state.error} nonce={state} />
         <section className="card-pad flex flex-col gap-4">
           <h2>1 · Customer <span className="font-normal muted text-sm">(Application & Membership form)</span></h2>
-          <PhotoInput />
+          <div className="flex flex-wrap gap-x-8 gap-y-3">
+            <PhotoInput hint="Printed on the Application form." />
+            <PhotoInput name="cnic_photo" label="CNIC picture" removeName="remove_cnic_photo" maxPx={1200} wide hint="Printed in the CNIC box of the Membership form." />
+          </div>
           <div className="grid sm:grid-cols-2 gap-3">
             <label className="label">Customer name *<input className="input" value={c.name} onChange={set('name')} placeholder="Mr. Shams ur Rahman" /></label>
             <label className="label">Father / husband name<input className="input" value={c.fatherName} onChange={set('fatherName')} /></label>

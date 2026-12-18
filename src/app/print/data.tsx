@@ -27,8 +27,8 @@ export async function bookingForPrint(id: number) {
 }
 
 /** The customer's photo as an inline image (prints and saves to PDF without another request). */
-export async function customerPhoto(customerId: number) {
-  const p = await one<{ mime: string; data: Buffer }>('SELECT mime, data FROM customer_photos WHERE customer_id = ?', [customerId]);
+export async function customerPhoto(customerId: number, kind: 'PHOTO' | 'CNIC' = 'PHOTO') {
+  const p = await one<{ mime: string; data: Buffer }>('SELECT mime, data FROM customer_photos WHERE customer_id = ? AND kind = ?', [customerId, kind]);
   return p ? `data:${p.mime};base64,${Buffer.from(p.data).toString('base64')}` : null;
 }
 

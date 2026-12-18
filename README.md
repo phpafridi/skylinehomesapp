@@ -131,8 +131,11 @@ Charts of Accounts → open a GL → **+ Sub-account** next to a GSL (or pick "S
 ### JV entry
 A JV item is a **Credit entry** and a **Debit entry** together (credit first). The debit side copies the credit amount and description until you change them, and **+ Add both entries** adds both lines. Each line can still be edited or deleted on its own.
 
-### Customer profile picture
-On **New booking** (Customer section) and on a customer's page (**Edit customer details**). The photo is made smaller in the browser before upload (max 600 px), shown on the customer page, and printed on the Application and Membership forms. Only signed-in staff can see it.
+### Customer profile picture and CNIC picture
+On **New booking** (Customer section) and on a customer's page (**Edit customer details**). Pictures are made smaller in the browser before upload. The profile picture is shown on the customer page and printed on the Application form; the CNIC picture is printed in the CNIC box of the Membership form. Only signed-in staff can see them.
+
+### Account ledger popup
+On a voucher (the voucher page and its print view), click an account (A/C) to see its ledger in a small window: balance, totals, the last 100 entries and any vouchers not yet authenticated. Needs the Finance Reports permission.
 
 ### Transferring a file
 **Transfer file** on an approved booking. The seller's account (GSL) is **not changed**, so it keeps their full history. The buyer gets a **new account**, created automatically (next free code under the customer files GL, named "SLH/A/0001 · Plot 1 Block A · buyer"). The transfer fee is credited to it, and the file continues on it for the remaining balance. The booking page lists the previous owners' accounts with a Ledger link.
@@ -225,6 +228,7 @@ mysql -u root -p skyline < database/migrations/011_units_and_plot_counts.sql
 mysql -u root -p skyline < database/migrations/012_land_purchases.sql
 mysql -u root -p skyline < database/migrations/013_transfer_accounts.sql
 mysql -u root -p skyline < database/migrations/014_subaccounts_photos.sql
+mysql -u root -p skyline < database/migrations/015_cnic_picture.sql
 ```
 Easier: `npm run db:migrate` (or **Database → Apply updates** in the app) runs only the ones you are missing.
 A new install only needs `schema.sql`, which already includes them.

@@ -2,7 +2,7 @@ import 'server-only';
 import type { PoolConnection } from 'mysql2/promise';
 import { exec, pool } from './db';
 
-const MAX = 1_500_000; // the browser shrinks photos first; this is only a safety limit
+const MAX = 1_900_000; // the browser shrinks pictures first; this is only a safety limit
 
 /** Picture type from the file's first bytes (the browser's own label is not trusted). */
 function sniff(b: Buffer): string | null {
@@ -15,17 +15,19 @@ function sniff(b: Buffer): string | null {
 /** Read an uploaded photo from a form; null when none was chosen. Throws a clear message for a bad file. */
 export async function readPhoto(v: FormDataEntryValue | null): Promise<{ mime: string; data: Buffer } | null> {
   if (!v || typeof v === 'string' || v.size === 0) return null;
-  if (v.size > MAX) throw new Error('Profile picture is too big (max 1.5 MB). Choose a smaller photo.');
+  if (v.size > MAX) throw new Error('Picture is too big (max 1.9 MB). Choose a smaller one.');
   const data = Buffer.from(await v.arrayBuffer());
   const mime = sniff(data);
-  if (!mime) throw new Error('Profile picture must be a JPG, PNG or WebP photo');
+  if (!mime) throw new Error('Pictures must be JPG, PNG or WebP');
   return { mime, data };
 }
 
-export async function savePhoto(customerId: number, photo: { mime: string; data: Buffer }, c: PoolConnection | typeof pool = pool) {
-  await exec('INSERT INTO customer_photos (customer_id, mime, data) VALUES (?,?,?) ON DUPLICATE KEY UPDATE mime = VALUES(mime), data = VALUES(data)', [customerId, photo.mime, photo.data], c);
+export type PhotoKind = 'PHOTO' | 'CNIC';
+
+export async function savePhoto(customerId: number, photo: { mime: string; data: Buffer }, c: PoolConnection | typeof pool = pool, kind: PhotoKind = 'PHOTO') {
+  await exec('INSERT INTO customer_photos (customer_id, kind, mime, data) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE mime = VALUES(mime), data = VALUES(data)', [customerId, kind, photo.mime, photo.data], c);
 }
 
-export async function removePhoto(customerId: number, c: PoolConnection | typeof pool = pool) {
-  await exec('DELETE FROM customer_photos WHERE customer_id = ?', [customerId], c);
+export async function removePhoto(customerId: number, c: PoolConnection | typeof pool = pool, kind: PhotoKind = 'PHOTO') {
+  await exec('DELETE FROM customer_photos WHERE customer_id = ? AND kind = ?', [customerId, kind], c);
 }

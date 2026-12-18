@@ -693,3 +693,11 @@ CREATE TABLE IF NOT EXISTS customer_photos (
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   CONSTRAINT fk_photo_customer FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ───────── Included from migrations/015_cnic_picture.sql ─────────
+-- 015: a customer can have a CNIC picture besides the profile picture (printed on the Membership form)
+
+ALTER TABLE customer_photos
+  ADD COLUMN kind ENUM('PHOTO','CNIC') NOT NULL DEFAULT 'PHOTO' AFTER customer_id,
+  DROP PRIMARY KEY,
+  ADD PRIMARY KEY (customer_id, kind);

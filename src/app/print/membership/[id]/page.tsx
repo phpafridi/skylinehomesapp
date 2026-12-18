@@ -1,7 +1,7 @@
 import { q } from '@/lib/db';
 import { addMonths, dmy, money } from '@/lib/format';
 import PrintBar from '../../PrintBar';
-import { Boxes, Letterhead, PhotoBox, bookingForPrint, customerPhoto } from '../../data';
+import { Boxes, Letterhead, bookingForPrint, customerPhoto } from '../../data';
 
 const Tick = ({ on, label }: { on: boolean; label: string }) => (
   <span className="inline-flex items-center gap-1.5 mr-4 align-middle leading-5"><span className="w-4 h-4 border-2 border-[#101828] flex items-center justify-center text-[11px] leading-none font-bold">{on ? '✓' : ''}</span>{label}</span>
@@ -10,7 +10,7 @@ const Tick = ({ on, label }: { on: boolean; label: string }) => (
 export default async function Membership({ params }: { params: Promise<{ id: string }> }) {
   const id = Number((await params).id);
   const b = await bookingForPrint(id);
-  const photo = await customerPhoto(b.customer_id);
+  const cnicPic = await customerPhoto(b.customer_id, 'CNIC');
   const [cats, feats] = await Promise.all([
     q<{ name: string }>('SELECT name FROM plot_categories WHERE project_id = ? ORDER BY size_marla', [b.project_id]),
     q<{ name: string; charge_pct: number }>('SELECT name, charge_pct FROM plot_features WHERE project_id = ? ORDER BY charge_pct, id', [b.project_id]),
@@ -47,8 +47,9 @@ export default async function Membership({ params }: { params: Promise<{ id: str
             <div className="flex gap-2 items-center"><span className="font-semibold w-24">CNIC #:</span><Boxes value={b.cnic} len={15} /></div>
             <div className="flex flex-wrap gap-6 items-center"><span className="flex gap-2 items-center"><span className="font-semibold w-24">Contact #:</span><Boxes value={b.phone1} len={12} /></span><span className="flex gap-2 items-center"><span className="font-semibold">Contact #:</span><Boxes value={b.phone2} len={12} /></span></div>
           </div>
-          <PhotoBox src={photo} className="w-24 h-28" />
-          <div className="w-44 h-28 border-2 border-[#101828] flex items-center justify-center text-xs muted shrink-0 text-center">National ID Card<br />(copy)</div>
+          <div className="w-44 h-28 border-2 border-[#101828] flex items-center justify-center text-xs muted shrink-0 text-center overflow-hidden">
+            {cnicPic ? <img src={cnicPic} alt="CNIC picture" className="w-full h-full object-contain" /> : <>National ID Card<br />(copy)</>}
+          </div>
         </div>
         <H>Next of Kin Information</H>
         <div className="flex flex-col gap-3 px-1">

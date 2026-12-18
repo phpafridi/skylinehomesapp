@@ -8,6 +8,7 @@ import { Badge, Msg, PageHeader } from '@/components/ui';
 import GslSearch from '@/components/GslSearch';
 import JvEntryForm from './JvEntryForm';
 import { addJvEntries, addVoucherItem, deleteVoucherItem, editVoucherItem, submitVoucher, updateVoucherHeader } from '../../../actions';
+import AccountLink from '@/components/AccountLink';
 
 type Line = { chld_vch_id: number; pair_id: number; GSL_code: number; GSL: string; Description: string; Debit: number; Credit: number; Department: number | null; dept: string | null };
 
@@ -128,7 +129,7 @@ export default async function VoucherItems({
                 return (
                   <tr key={l.chld_vch_id} className={!balanced ? 'bg-[#FFFBEB]' : ''}>
                     <td>{l.dept || '—'}</td>
-                    <td><span className="tabular-nums font-semibold">{l.GSL_code}</span> · {l.GSL}</td>
+                    <td><AccountLink code={l.GSL_code}><span className="tabular-nums font-semibold">{l.GSL_code}</span> · {l.GSL}</AccountLink></td>
                     <td>{l.Description}</td>
                     <td className="num">{Number(l.Debit) ? money(l.Debit, { rs: false }) : ''}</td>
                     <td className="num">{Number(l.Credit) ? money(l.Credit, { rs: false }) : ''}</td>

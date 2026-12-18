@@ -15,8 +15,10 @@ export default async function CustomerFile({ params, searchParams }: { params: P
   const id = Number((await params).id);
   const c = await one<Record<string, string | number | null>>('SELECT * FROM customers WHERE id = ?', [id]);
   if (!c) notFound();
-  const ph = await one<{ v: string }>("SELECT DATE_FORMAT(updated_at, '%Y%m%d%H%i%s') AS v FROM customer_photos WHERE customer_id = ?", [id]);
+  const pics = await q<{ kind: string; v: string }>("SELECT kind, DATE_FORMAT(updated_at, '%Y%m%d%H%i%s') AS v FROM customer_photos WHERE customer_id = ?", [id]);
+  const ph = pics.find((x) => x.kind === 'PHOTO'), cp = pics.find((x) => x.kind === 'CNIC');
   const photoUrl = ph ? `/photo/customer/${id}?v=${ph.v}` : null;
+  const cnicUrl = cp ? `/photo/customer/${id}?kind=cnic&v=${cp.v}` : null;
   const bookings = await q<{ id: number; reg_no: string; status: string; plot_no: string; block: string; cat: string; total_price: number; created_at: string; gsl_code: number | null }>(
     `SELECT b.id, b.gsl_code, b.reg_no, b.status, p.plot_no, bl.name AS block, pc.name AS cat, b.total_price, b.created_at FROM bookings b
        JOIN plots p ON p.id = b.plot_id JOIN blocks bl ON bl.id = p.block_id JOIN plot_categories pc ON pc.id = p.category_id WHERE b.customer_id = ? ORDER BY b.id DESC`,
@@ -45,7 +47,10 @@ export default async function CustomerFile({ params, searchParams }: { params: P
           <summary className="cursor-pointer font-semibold">Edit customer details</summary>
           <form action={updateCustomer} className="flex flex-col gap-4 mt-4">
             <input type="hidden" name="id" value={id} />
-            <PhotoInput current={photoUrl} />
+            <div className="flex flex-wrap gap-x-8 gap-y-3">
+              <PhotoInput current={photoUrl} hint="Shown on the customer page and printed on the Application form." />
+              <PhotoInput current={cnicUrl} name="cnic_photo" label="CNIC picture" removeName="remove_cnic_photo" maxPx={1200} wide hint="Printed in the CNIC box of the Membership form." />
+            </div>
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
               <label className="label">Name *<input name="name" className="input" defaultValue={String(c.name ?? '')} required /></label>
               <label className="label">Father / husband name<input name="father_name" className="input" defaultValue={String(c.father_name ?? '')} /></label>

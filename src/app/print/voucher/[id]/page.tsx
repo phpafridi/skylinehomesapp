@@ -4,6 +4,7 @@ import { one, q } from '@/lib/db';
 import { VOUCHER_TYPES, atLabel, dmy, inWords, money } from '@/lib/format';
 import { currentProject } from '@/lib/project';
 import PrintBar from '../../PrintBar';
+import AccountLink from '@/components/AccountLink';
 
 export default async function PrintVoucher({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ submitted?: string }> }) {
   const id = Number((await params).id);
@@ -43,7 +44,7 @@ export default async function PrintVoucher({ params, searchParams }: { params: P
             {lines.map((l) => (
               <tr key={l.chld_vch_id}>
                 <td className="border border-[#101828] px-2 py-1">{l.dept}</td>
-                <td className="border border-[#101828] px-2 py-1">{l.GSL_code} · {l.GSL}</td>
+                <td className="border border-[#101828] px-2 py-1"><AccountLink code={l.GSL_code}>{l.GSL_code} · {l.GSL}</AccountLink></td>
                 <td className="border border-[#101828] px-2 py-1">{l.Description}</td>
                 <td className="border border-[#101828] px-2 py-1 text-right tabular-nums">{Number(l.Debit) ? money(l.Debit, { rs: false }) : ''}</td>
                 <td className="border border-[#101828] px-2 py-1 text-right tabular-nums">{Number(l.Credit) ? money(l.Credit, { rs: false }) : ''}</td>
