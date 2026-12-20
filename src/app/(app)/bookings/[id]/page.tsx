@@ -10,7 +10,7 @@ import MoneyOutForm from '@/components/MoneyOutForm';
 import EntryBox from '@/components/EntryBox';
 import { syncBookingFromLedger } from '@/lib/filesync';
 import GslSearch from '@/components/GslSearch';
-import { createFileAccount, linkFileAccount, possessionAction, refundAction, reversePaymentAction } from '../file-actions';
+import { createFileAccount, linkFileAccount, possessionAction, refundAction, reversePaymentAction, saveBookingNotes } from '../file-actions';
 import { accountOptions, cashCode, suggestSale } from '@/lib/suggest-server';
 import { Badge, Msg, PageHeader } from '@/components/ui';
 import PaymentForm from '@/components/PaymentForm';
@@ -83,6 +83,7 @@ export default async function BookingPage({ params, searchParams }: { params: Pr
   const back = `/bookings/${id}`;
 
   const canReverse = can(user, 'payments.reverse');
+  const canNotes = can(user, 'bookings.create') || can(user, 'customers.edit');
   const pics = await q<{ kind: string; v: string }>("SELECT kind, DATE_FORMAT(updated_at, '%Y%m%d%H%i%s') AS v FROM customer_photos WHERE customer_id = ?", [b.customer_id]);
   const pPhoto = pics.find((x) => x.kind === 'PHOTO'), pCnic = pics.find((x) => x.kind === 'CNIC');
   return (
@@ -242,6 +243,16 @@ export default async function BookingPage({ params, searchParams }: { params: Pr
           {agentRow(b.company_id, b.company_pct, 'Company')}
           {agentRow(b.executive_id, b.executive_pct, 'Executive')}
           {!b.company_id && !b.executive_id && <p className="text-sm muted">Direct sale · no commission</p>}
+        </section>
+        <section id="notes" className="card-pad basis-[300px] grow flex flex-col gap-2.5 text-sm">
+          <h2>Notes</h2>
+          {canNotes ? (
+            <form action={saveBookingNotes} className="flex flex-col gap-2">
+              <input type="hidden" name="id" value={id} />
+              <textarea name="notes" className="input min-h-[84px] py-2" maxLength={500} defaultValue={b.notes || ''} placeholder="No notes yet. Type here and save." aria-label="Booking notes" />
+              <button className="btn btn-sm self-start">Save notes</button>
+            </form>
+          ) : b.notes ? <p className="whitespace-pre-wrap">{b.notes}</p> : <p className="muted">No notes.</p>}
         </section>
         {b.status === 'APPROVED' && (
           <section className="card-pad basis-[300px] grow flex flex-col gap-2.5 text-sm">

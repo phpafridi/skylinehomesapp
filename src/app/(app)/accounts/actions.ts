@@ -219,9 +219,19 @@ async function submitVoucher__run(fd: FormData) {
 async function trashVoucher__run(fd: FormData) {
   const user = await requireUser('acc.trash');
   const id = Number(fd.get('id'));
+  const back = fd.get('from') === 'reopened' ? '/accounts/reopened' : '/accounts/pending';
   const v = await getMas(id);
-  if (!v) go('/accounts/pending', { err: 'Voucher not found' });
-  if (!isEditable(v!.A_T)) go('/accounts/pending', { err: 'Only pending vouchers can be trashed' });
+  if (!v) go(back, { err: 'Voucher not found' });
+  if (!isEditable(v!.A_T)) go(back, { err: 'Only pending or reopened vouchers can be trashed' });
+  // a voucher made by a receipt (or by reversing one) must go through Reverse on the booking, otherwise the receipt stays and Accounts no longer match it
+  const rec = await one<{ receipt_no: number; booking_id: number; reg_no: string; amount: number }>(
+    'SELECT p.receipt_no, p.booking_id, b.reg_no, p.amount FROM payments p JOIN bookings b ON b.id = p.booking_id WHERE p.voucher_id = ? AND p.from_voucher = 0 LIMIT 1', [id]);
+  if (rec) {
+    const no = String(rec.receipt_no).padStart(4, '0');
+    go(back, { err: Number(rec.amount) < 0
+      ? `${v!.RefNo} is the reversal entry of receipt ${no} (${rec.reg_no}) and cannot be trashed. Submit it again so the ledger stays correct.`
+      : `${v!.RefNo} belongs to receipt ${no} of ${rec.reg_no}. Open the booking and use "Reverse" on that receipt instead; it removes this voucher and the receipt together.` });
+  }
   const lines = await q<{ GSL_code: number; GSL: string; Debit: number; Credit: number; Description: string }>(
     'SELECT GSL_code, GSL, Debit, Credit, Description FROM fin_vch_chld WHERE mas_vch_id = ?', [id],
   );
@@ -233,7 +243,7 @@ async function trashVoucher__run(fd: FormData) {
       user.username,
     ], c);
   });
-  go('/accounts/pending', { ok: `Voucher ${v!.RefNo} moved to Deleted Logs` });
+  go(back, { ok: `Voucher ${v!.RefNo} moved to Deleted Logs` });
 }
 
 // Authenticate Vouchers → A_T = 'Yes' or 'Cancel'

@@ -1,11 +1,11 @@
 import Link from 'next/link';
-import { canAny, canAnyVoucher, canVoucher, requireUser } from '@/lib/auth';
+import { can, canAny, canAnyVoucher, canVoucher, requireUser } from '@/lib/auth';
 import { redirect } from 'next/navigation';
 import { q } from '@/lib/db';
 import { dmy, money } from '@/lib/format';
 import { Empty, Msg, PageHeader } from '@/components/ui';
 import { voucherRows } from '../list';
-import { submitVoucher } from '../actions';
+import { submitVoucher, trashVoucher } from '../actions';
 
 export default async function Reopened({ searchParams }: { searchParams: Promise<{ err?: string; ok?: string }> }) {
   const user = await requireUser();
@@ -23,7 +23,7 @@ export default async function Reopened({ searchParams }: { searchParams: Promise
   const why = new Map(reasons.map((r) => [r.mas_vch_id, r]));
   return (
     <>
-      <PageHeader title="Reopened Vouchers" sub="Vouchers opened again for correction. Modify, then submit again for authentication." />
+      <PageHeader title="Reopened Vouchers" sub="Vouchers opened again for correction. Modify and submit again, or trash a wrong one." />
       <Msg sp={sp} />
       <section className="card overflow-hidden">
         <div className="overflow-x-auto">
@@ -42,6 +42,7 @@ export default async function Reopened({ searchParams }: { searchParams: Promise
                     <div className="flex gap-1.5 justify-end">
                       {canVoucher(user, r.vchr_type) && <Link href={`/accounts/voucher/${r.vchr_type}/${r.mas_vch_id}`} className="btn btn-sm">Modify it</Link>}
                       {canVoucher(user, r.vchr_type) && <form action={submitVoucher}><input type="hidden" name="id" value={r.mas_vch_id} /><input type="hidden" name="from" value="reopened" /><button className="btn btn-sm btn-primary">Submit it</button></form>}
+                      {can(user, 'acc.trash') && <form action={trashVoucher}><input type="hidden" name="id" value={r.mas_vch_id} /><input type="hidden" name="from" value="reopened" /><button className="btn btn-sm btn-danger">Trash it</button></form>}
                     </div>
                   </td>
                 </tr>

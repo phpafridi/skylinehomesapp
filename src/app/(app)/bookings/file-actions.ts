@@ -5,7 +5,8 @@ import { requireUser } from '@/lib/auth';
 import { cancelFile, payRefund, replanBooking, reversePayment, setPossession, transferFile } from '@/lib/files';
 import { can } from '@/lib/auth';
 import { money, n, toIso } from '@/lib/format';
-import { one } from '@/lib/db';
+import { exec, one } from '@/lib/db';
+import { logActivity } from '@/lib/project';
 import { readEntry } from '@/lib/entries';
 import { cashCode, fileInfo, suggestCancel, suggestRefund } from '@/lib/suggest-server';
 import { receiptEntry, receiptLabel } from '@/lib/suggest';
@@ -196,4 +197,22 @@ export async function linkFileAccount(...args: Parameters<typeof linkFileAccount
 }
 export async function createFileAccount(...args: Parameters<typeof createFileAccount__run>) {
   return audited('createFileAccount', createFileAccount__run, args);
+}
+
+async function saveBookingNotes__run(fd: FormData) {
+  const user = await requireUser();
+  const id = Number(fd.get('id'));
+  const back = `/bookings/${id}`;
+  const done = (ok: string): never => redirect(`${back}?ok=${encodeURIComponent(ok)}#notes`);
+  if (!can(user, 'bookings.create') && !can(user, 'customers.edit')) go(back, { err: 'You are not allowed to change notes' });
+  const b = await one<{ reg_no: string; notes: string | null }>('SELECT reg_no, notes FROM bookings WHERE id = ?', [id]);
+  if (!b) go('/bookings', { err: 'Booking not found' });
+  const notes = String(fd.get('notes') || '').trim().slice(0, 500) || null;
+  if ((b!.notes || null) === notes) done('Notes unchanged');
+  await exec('UPDATE bookings SET notes = ? WHERE id = ?', [notes, id]);
+  await logActivity(user.name, 'Notes changed', `${b!.reg_no} · ${notes ? notes.slice(0, 120) : '(cleared)'}`);
+  done('Notes saved');
+}
+export async function saveBookingNotes(...args: Parameters<typeof saveBookingNotes__run>) {
+  return audited('saveBookingNotes', saveBookingNotes__run, args);
 }

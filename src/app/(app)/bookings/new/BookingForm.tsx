@@ -245,7 +245,7 @@ export default function BookingForm({ plots, features, agents, canDiscount, poss
             <span className="muted">Registration fee<br /><span className="text-xs">Non-refundable, not in plot price</span></span>
             <input className="input-sm w-32 text-right" value={regFee} onChange={(e) => setRegFee(e.target.value)} aria-label="Registration fee" inputMode="numeric" />
           </div>
-          <label className="label mt-2">Notes<input className="input" value={notes} onChange={(e) => setNotes(e.target.value)} /></label>
+          <label className="label mt-2">Notes<input className="input" maxLength={500} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Shown on the booking page; you can edit it later" /></label>
         </section>
         <button className="btn btn-primary h-12 text-[15px]" disabled={pending || !plot || !!plan?.error}>{pending ? 'Saving…' : 'Save & send for approval'}</button>
         <p className="text-[13px] muted text-center">{reservation && <>Booking for <b>{reservation.name}</b> (reservation). </>}Registration # will be <b>{plot ? regPreviews[plot.block_id] : '—'}</b>. The plot is held as Booked until a manager approves.</p>

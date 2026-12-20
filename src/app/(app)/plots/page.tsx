@@ -26,11 +26,12 @@ export default async function Plots({ searchParams }: { searchParams: Promise<SP
   if (!project) return <div className="card-pad">No project yet.</div>;
   const sp = await searchParams;
   const [blocks, cats, feats] = await Promise.all([
-    q<{ id: number; phase: string; name: string }>('SELECT * FROM blocks WHERE project_id = ? ORDER BY phase, name', [project.id]),
+    q<{ id: number; phase: string; name: string; n: number }>('SELECT b.*, (SELECT COUNT(*) FROM plots p WHERE p.block_id = b.id) AS n FROM blocks b WHERE b.project_id = ? ORDER BY b.phase, b.name', [project.id]),
     q<{ id: number; name: string }>('SELECT id, name FROM plot_categories WHERE project_id = ? ORDER BY size_marla', [project.id]),
     q<{ id: number; name: string; charge_pct: number }>('SELECT * FROM plot_features WHERE project_id = ? ORDER BY charge_pct, id', [project.id]),
   ]);
-  const blockId = Number(sp.block) || blocks[0]?.id || 0;
+  // open the first block that actually has plots (an empty block first in the list showed "No plots match")
+  const blockId = (blocks.find((b) => b.id === Number(sp.block)) || blocks.find((b) => Number(b.n) > 0) || blocks[0])?.id || 0;
   const where = ['p.block_id = ?'];
   const params: (string | number)[] = [blockId];
   if (sp.cat) { where.push('p.category_id = ?'); params.push(Number(sp.cat)); }
@@ -66,8 +67,8 @@ export default async function Plots({ searchParams }: { searchParams: Promise<SP
     <>
       <PageHeader title="Plots" sub="Click a plot to see details, edit it or book it." />
       <Msg sp={sp} />
-      <form className="flex flex-wrap gap-2">
-        <select name="block" defaultValue={blockId} className="input h-10 w-auto" aria-label="Block">{blocks.map((b) => <option key={b.id} value={b.id}>Phase {b.phase} · {b.name}</option>)}</select>
+      <form className="flex flex-wrap gap-2" autoComplete="off" key={qs({})}>
+        <select name="block" defaultValue={blockId} className="input h-10 w-auto" aria-label="Block">{blocks.map((b) => <option key={b.id} value={b.id}>Phase {b.phase} · {b.name} ({Number(b.n)} plots)</option>)}</select>
         <select name="cat" defaultValue={sp.cat || ''} className="input h-10 w-auto" aria-label="Size"><option value="">All sizes</option>{cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
         <select name="type" defaultValue={sp.type || ''} className="input h-10 w-auto" aria-label="Type"><option value="">Residential + Commercial</option><option value="RESIDENTIAL">Residential</option><option value="COMMERCIAL">Commercial</option></select>
         <select name="feat" defaultValue={sp.feat || ''} className="input h-10 w-auto" aria-label="Feature"><option value="">All features</option>{feats.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select>
