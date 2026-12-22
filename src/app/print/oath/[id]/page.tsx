@@ -1,5 +1,5 @@
 import PrintBar from '../../PrintBar';
-import { Letterhead, bookingForPrint } from '../../data';
+import { DocSheet, Letterhead, bookingForPrint } from '../../data';
 
 export default async function Oath({ params }: { params: Promise<{ id: string }> }) {
   const id = Number((await params).id);
@@ -7,8 +7,8 @@ export default async function Oath({ params }: { params: Promise<{ id: string }>
   const ur = { fontFamily: "'Noto Nastaliq Urdu', 'Jameel Noori Nastaleeq', serif" };
   return (
     <>
-      <PrintBar back={{ href: `/bookings/${id}`, label: 'Booking' }} />
-      <div className="max-w-[800px] mx-auto bg-white p-10 my-6 print:my-0 print:p-0">
+      <PrintBar share={{ kind: 'oath', id }} back={{ href: `/bookings/${id}`, label: 'Booking' }} />
+      <DocSheet group="files" className="p-10 my-6 print:my-0 print:p-0">
         <Letterhead b={b} title="Oath" />
         <div dir="rtl" lang="ur" style={ur} className="flex flex-col gap-6 text-[17px] leading-[2.6]">
           <div className="text-center text-2xl font-bold">حلف نامہ</div>
@@ -24,7 +24,7 @@ export default async function Oath({ params }: { params: Promise<{ id: string }>
             <div className="border-t border-[#101828] w-48 text-center">دستخط</div>
           </div>
         </div>
-      </div>
+      </DocSheet>
     </>
   );
 }

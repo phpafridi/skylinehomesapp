@@ -1,5 +1,5 @@
 import 'server-only';
-import { cleanForm } from './security';
+import { cleanForm, ipFrom } from './security';
 import { headers } from 'next/headers';
 import { exec } from './db';
 import { getUser, type SessionUser } from './auth';
@@ -26,7 +26,7 @@ const LABELS: Record<string, string> = {
   renameDepartment: 'COA: edit department',
   setGlDepartment: 'COA: set GL department',
   login: 'Login', logout: 'Logout', createFirstAdmin: 'Create first admin', createProject: 'Create project', switchProject: 'Switch project',
-  generateVoucher: 'Voucher: generate', addVoucherItem: 'Voucher: add item', addJvEntries: 'Voucher: add JV entries', updatePictures: 'Customer: pictures', addOpeningBalance: 'Accounts: opening balance', reversePaymentAction: 'Payment: reverse receipt', saveBookingNotes: 'Booking: notes', deleteGsl: 'Accounts: delete GSL', deleteGl: 'Accounts: delete GL', setCoaDelete: 'Settings: allow GL/GSL delete', editVoucherItem: 'Voucher: edit item', deleteVoucherItem: 'Voucher: delete item',
+  generateVoucher: 'Voucher: generate', addVoucherItem: 'Voucher: add item', addJvEntries: 'Voucher: add JV entries', updatePictures: 'Customer: pictures', addOpeningBalance: 'Accounts: opening balance', reversePaymentAction: 'Payment: reverse receipt', saveBookingNotes: 'Booking: notes', savePrintStyle: 'Settings: printed documents', blockIp: 'Security: block IP', unblockIp: 'Security: unblock IP', allowIp: 'Security: trust IP', removeRule: 'Security: remove IP rule', savePaperStyle: 'Settings: pre-printed paper', uploadPaper: 'Settings: paper picture', saveShareSettings: 'Settings: WhatsApp sharing', revokeShareLink: 'WhatsApp: switch off link', createShareLink: 'WhatsApp: share document', deleteGsl: 'Accounts: delete GSL', deleteGl: 'Accounts: delete GL', setCoaDelete: 'Settings: allow GL/GSL delete', editVoucherItem: 'Voucher: edit item', deleteVoucherItem: 'Voucher: delete item',
   updateVoucherHeader: 'Voucher: edit details', submitVoucher: 'Voucher: submit', trashVoucher: 'Voucher: trash', authenticateVoucher: 'Voucher: authenticate / cancel',
   reopenVoucher: 'Voucher: reopen', resolveError: 'Error log: resolve', addGl: 'COA: add GL', addGsl: 'COA: add GSL', renameGsl: 'COA: rename GSL', renameGl: 'COA: rename GL',
   addDepartment: 'COA: add department', createBooking: 'Booking: create', decideBooking: 'Booking: decide', approveBookingAction: 'Booking: approve', rejectBookingAction: 'Booking: reject',
@@ -41,7 +41,7 @@ async function requestInfo() {
   try {
     const h = await headers();
     return {
-      ip: (h.get('x-forwarded-for') || h.get('x-real-ip') || '').split(',')[0].trim() || null,
+      ip: ipFrom(h),
       ua: (h.get('user-agent') || '').slice(0, 255) || null,
       path: (h.get('x-pathname') || h.get('referer') || '').slice(0, 255) || null,
     };

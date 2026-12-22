@@ -8,6 +8,7 @@ export type Note = { key: string; kind: NoteKind; title: string; message: string
 /** Which actions become notifications, and for whom. */
 const ACTIONS: Record<string, { kind: NoteKind; title: string }> = {
   'Booking: create': { kind: 'booking', title: 'New booking' },
+  'Security: IP blocked': { kind: 'admin', title: 'IP address blocked' },
   'Plot: reserve': { kind: 'booking', title: 'Plot reserved' },
   'Plot: cancel reservation': { kind: 'booking', title: 'Reservation cancelled' },
   'Booking: approve': { kind: 'booking', title: 'Booking approved' },
@@ -74,8 +75,8 @@ export async function seenAt(user: SessionUser): Promise<string | null> {
 
 /** Latest notifications for this user, newest first. Your own actions are listed too ("by you"); everything since the bell was last opened counts as new. */
 export async function notifications(user: SessionUser, opts: { limit?: number; kind?: NoteKind | null; days?: number } = {}): Promise<{ items: Note[]; unread: number }> {
-  const limit = Math.min(opts.limit ?? 30, 300);
-  const days = opts.days ?? 30;
+  const limit = Math.max(1, Math.min(Math.floor(Number(opts.limit ?? 30)) || 30, 300));
+  const days = Math.max(1, Math.min(Math.floor(Number(opts.days ?? 30)) || 30, 365));
   const kinds = kindsFor(user).filter((k) => !opts.kind || k === opts.kind);
   const seen = await seenAt(user);
   const actions = Object.entries(ACTIONS).filter(([, v]) => kinds.includes(v.kind)).map(([k]) => k);

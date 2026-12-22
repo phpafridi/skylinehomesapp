@@ -32,12 +32,19 @@ const popupHeaders = [
   { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
 ];
 
+// Documents opened from a WhatsApp link: never cached, never indexed, the link is not passed on to other sites.
+const sharedHeaders = [
+  { key: 'Referrer-Policy', value: 'no-referrer' },
+  { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+  { key: 'Cache-Control', value: 'no-store' },
+];
+
 const nextConfig = {
   poweredByHeader: false,
   serverExternalPackages: ['mysql2'],
   experimental: { serverActions: { bodySizeLimit: '2mb' } },
   async headers() {
-    return [{ source: '/:path*', headers: securityHeaders }, { source: '/popup/:path*', headers: popupHeaders }];
+    return [{ source: '/:path*', headers: securityHeaders }, { source: '/popup/:path*', headers: popupHeaders }, { source: '/s/:path*', headers: sharedHeaders }];
   },
 };
 export default nextConfig;

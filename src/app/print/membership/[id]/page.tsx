@@ -1,7 +1,7 @@
 import { q } from '@/lib/db';
 import { addMonths, dmy, money } from '@/lib/format';
 import PrintBar from '../../PrintBar';
-import { Boxes, Letterhead, bookingForPrint, customerPhoto } from '../../data';
+import { Boxes, DocSheet, Letterhead, bookingForPrint, customerPhoto } from '../../data';
 
 const Tick = ({ on, label }: { on: boolean; label: string }) => (
   <span className="inline-flex items-center gap-1.5 mr-4 align-middle leading-5"><span className="w-4 h-4 border-2 border-[#101828] flex items-center justify-center text-[11px] leading-none font-bold">{on ? '✓' : ''}</span>{label}</span>
@@ -23,8 +23,8 @@ export default async function Membership({ params }: { params: Promise<{ id: str
   const H = ({ children }: { children: React.ReactNode }) => <div className="bg-[#101828] text-white font-bold px-3 py-1 text-sm uppercase tracking-wide">{children}</div>;
   return (
     <>
-      <PrintBar back={{ href: `/bookings/${id}`, label: 'Booking' }} />
-      <div className="max-w-[800px] mx-auto bg-white p-10 my-6 print:my-0 print:p-0 text-[13px] flex flex-col gap-4">
+      <PrintBar share={{ kind: 'membership', id }} back={{ href: `/bookings/${id}`, label: 'Booking' }} />
+      <DocSheet group="files" className="p-10 my-6 print:my-0 print:p-0 text-[13px] flex flex-col gap-4">
         <Letterhead b={b} title="Membership Form" />
         <div className="text-right -mt-2">Registration #: <b>{b.reg_no}</b> · Plot <b>{b.plot_no}</b>, {b.block}, Phase {b.phase}</div>
         <H>Plot Specifications</H>
@@ -61,7 +61,7 @@ export default async function Membership({ params }: { params: Promise<{ id: str
           <div className="border-t border-[#101828] w-48 text-center pt-1">Customer Signature</div>
           <div className="border-t border-[#101828] w-48 text-center pt-1">{b.project} Representative</div>
         </div>
-      </div>
+      </DocSheet>
     </>
   );
 }

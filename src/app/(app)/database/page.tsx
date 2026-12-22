@@ -10,7 +10,7 @@ export default async function DatabasePage({ searchParams }: { searchParams: Pro
   const sp = await searchParams;
   const list = await migrationStatus();
   const pending = list.filter((m) => !m.applied);
-  const resetOff = process.env.DISABLE_DB_RESET === '1';
+  const resetOff = (process.env.DISABLE_DB_RESET === '1' || (process.env.NODE_ENV === 'production' && process.env.ALLOW_DB_RESET !== '1'));
   return (
     <>
       <PageHeader title="Database" sub="Updates, backup and reset. Super Admin only." />
@@ -52,7 +52,7 @@ export default async function DatabasePage({ searchParams }: { searchParams: Pro
           <p className="text-sm mt-1">A backup is saved on the server first (in the <code>backups</code> folder). Tables of other apps in the same database are not touched.</p>
         </div>
         {resetOff ? (
-          <p className="text-sm font-semibold">Reset is switched off on this server (DISABLE_DB_RESET=1 in .env).</p>
+          <p className="text-sm font-semibold">Reset is switched off on this server: on a live server it stays off unless you add ALLOW_DB_RESET=1 to .env and restart (remove it again afterwards).</p>
         ) : (
           <form action={resetDatabaseAction} className="grid sm:grid-cols-[1fr_1fr_auto] gap-3 items-end max-w-3xl">
             <label className="label"><span>Type <b>RESET ALL DATA</b> to confirm</span><input name="confirm" className="input" autoComplete="off" required /></label>

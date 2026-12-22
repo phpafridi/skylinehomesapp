@@ -9,6 +9,7 @@ import { blockCode, currentProject, logActivity, normPrefix } from '@/lib/projec
 import { n } from '@/lib/format';
 import { COA_DELETE, setFlag } from '@/lib/settings';
 import { sniffImage, validHex } from '@/lib/theme';
+import { cleanPaper, cleanStyle } from '@/lib/printstyle-shared';
 
 const go = (msg: { err?: string; ok?: string }): never => redirect('/settings?' + (msg.err ? 'err=' + encodeURIComponent(msg.err) : 'ok=' + encodeURIComponent(msg.ok!)));
 
@@ -29,8 +30,39 @@ async function saveProject__run(fd: FormData) {
       String(fd.get('phone') || '').trim() || null, n(fd.get('possession_pct')),
       String(fd.get('application_text') || ''), String(fd.get('oath_text') || ''), p.id],
   );
-  await logActivity(user.name, 'Settings', 'Project details updated');
-  go({ ok: 'Project details saved' });
+  // total plots changed: add plots of the chosen size in the chosen block, or remove free ones of that size
+  let note = '';
+  const want = Math.round(Number(String(fd.get('total_plots') ?? '').trim()));
+  const have = Number((await one<{ n: number }>('SELECT COUNT(*) AS n FROM plots WHERE project_id = ?', [p.id]))?.n || 0);
+  if (fd.get('total_plots') !== null && Number.isFinite(want) && want !== have) {
+    if (want < 0) go({ err: 'Total plots cannot be below 0' });
+    const diff = want - have;
+    const cat = await one<{ id: number; name: string }>('SELECT id, name FROM plot_categories WHERE id = ? AND project_id = ?', [Number(fd.get('plots_cat')), p.id]);
+    if (!cat) go({ err: 'Choose the size for the new plots (add one in Plot categories first)' });
+    try {
+      await tx(async (c) => {
+        if (diff > 0) {
+          const block = await one<{ id: number }>('SELECT id FROM blocks WHERE id = ? AND project_id = ?', [Number(fd.get('plots_block')), p.id], c);
+          if (!block) throw new Error('Choose the block for the new plots (add one in Phases & blocks first)');
+          const type = fd.get('plots_type') === 'COMMERCIAL' ? 'COMMERCIAL' : 'RESIDENTIAL';
+          const max = await one<{ m: number | null }>("SELECT MAX(CAST(plot_no AS UNSIGNED)) AS m FROM plots WHERE block_id = ? AND plot_no REGEXP '^[0-9]+$'", [block.id], c);
+          let next = Number(max?.m || 0) + 1;
+          for (let i = 0; i < diff; i++, next++) {
+            await exec('INSERT INTO plots (project_id, block_id, category_id, plot_no, type, status) VALUES (?,?,?,?,?,?)', [p.id, block.id, cat!.id, String(next), type, 'AVAILABLE'], c);
+          }
+          note = ` · ${diff} new ${cat!.name} plot${diff > 1 ? 's' : ''} added (${type === 'COMMERCIAL' ? 'commercial' : 'residential'})`;
+        } else {
+          const inCat = Number((await one<{ n: number }>('SELECT COUNT(*) AS n FROM plots WHERE category_id = ?', [cat!.id], c))?.n || 0);
+          note = ' · ' + (await setCategoryPlots(c, p.id, cat!.id, cat!.name, inCat + diff, null, null));
+        }
+        await exec('UPDATE projects SET total_plots = (SELECT COUNT(*) FROM plots WHERE project_id = ?) WHERE id = ?', [p.id, p.id], c);
+      });
+    } catch (e) {
+      go({ err: (e as Error).message || 'Could not change the number of plots' });
+    }
+  }
+  await logActivity(user.name, 'Settings', `Project details updated${note}`);
+  go({ ok: `Project details saved${note}` });
 }
 
 async function addBlock__run(fd: FormData) {
@@ -163,28 +195,93 @@ async function saveTheme__run(fd: FormData) {
   goTheme({ ok: 'Theme colours saved' });
 }
 
-const LIMITS = { logo: 500 * 1024, icon: 200 * 1024 };
+const LIMITS = { logo: 500 * 1024, icon: 200 * 1024, print_logo_files: 700 * 1024, print_logo_vouchers: 700 * 1024 };
+type ImgKind = keyof typeof LIMITS;
+const imgKind = (v: unknown): ImgKind => (['icon', 'print_logo_files', 'print_logo_vouchers'] as const).find((k) => k === v) || 'logo';
+const IMG_NAME: Record<ImgKind, string> = { logo: 'logo', icon: 'icon', print_logo_files: 'picture for file documents', print_logo_vouchers: 'picture for receipts & vouchers' };
+const goPrint = (msg: { err?: string; ok?: string }): never => redirect('/settings?' + (msg.err ? 'err=' + encodeURIComponent(msg.err) : 'ok=' + encodeURIComponent(msg.ok!)) + '#print');
 
 async function uploadBrandImage__run(fd: FormData) {
   const user = await requireUser('settings.manage');
-  const kind = String(fd.get('kind')) === 'icon' ? 'icon' : 'logo';
+  const kind = imgKind(fd.get('kind'));
+  const back = kind.startsWith('print_') ? goPrint : goTheme;
   const file = fd.get('file');
-  if (!(file instanceof File) || file.size === 0) goTheme({ err: `Choose a ${kind} image file` });
+  if (!(file instanceof File) || file.size === 0) back({ err: `Choose a ${IMG_NAME[kind]} image file` });
   const f = file as File;
-  if (f.size > LIMITS[kind]) goTheme({ err: `The ${kind} must be smaller than ${LIMITS[kind] / 1024} KB` });
+  if (f.size > LIMITS[kind]) back({ err: `The ${IMG_NAME[kind]} must be smaller than ${LIMITS[kind] / 1024} KB` });
   const buf = Buffer.from(await f.arrayBuffer());
   const type = sniffImage(buf);
-  if (!type) goTheme({ err: 'Use a PNG, JPG, WEBP or ICO image (SVG is not accepted for safety)' });
+  if (!type) back({ err: 'Use a PNG, JPG, WEBP or ICO image (SVG is not accepted for safety)' });
   await putSetting(kind, `data:${type};base64,${buf.toString('base64')}`, user.username);
-  await logActivity(user.name, 'Theme changed', `${kind} uploaded (${Math.max(1, Math.round(f.size / 1024))} KB)`);
+  await logActivity(user.name, 'Theme changed', `${IMG_NAME[kind]} uploaded (${Math.max(1, Math.round(f.size / 1024))} KB)`);
+  if (kind.startsWith('print_')) goPrint({ ok: `Saved: the ${IMG_NAME[kind]} is used from now on` });
   goTheme({ ok: kind === 'logo' ? 'Logo saved: it shows on the sidebar, login and printed documents' : 'Icon saved: it shows in the browser tab and the sidebar' });
 }
 
 async function removeBrandImage__run(fd: FormData) {
   const user = await requireUser('settings.manage');
-  const kind = String(fd.get('kind')) === 'icon' ? 'icon' : 'logo';
+  const kind = imgKind(fd.get('kind'));
   await putSetting(kind, null, user.username);
+  if (kind.startsWith('print_')) goPrint({ ok: `Removed: the main logo is used again for ${kind === 'print_logo_files' ? 'file documents' : 'receipts & vouchers'}` });
   goTheme({ ok: kind === 'logo' ? 'Logo removed' : 'Icon removed' });
+}
+
+async function savePrintStyle__run(fd: FormData) {
+  const user = await requireUser('settings.manage');
+  let raw: Record<string, unknown> = {};
+  try { raw = JSON.parse(String(fd.get('style') || '{}')); } catch { goPrint({ err: 'Could not read the settings, please try again' }); }
+  const style = { files: cleanStyle(raw.files, 'files'), vouchers: cleanStyle(raw.vouchers, 'vouchers') };
+  await putSetting('print_style', JSON.stringify(style), user.username);
+  await logActivity(user.name, 'Print layout changed', `files: ${style.files.show ? `${style.files.size}px ${style.files.align}` : 'no logo'}${style.files.wm ? ' + watermark' : ''} · receipts/vouchers: ${style.vouchers.show ? `${style.vouchers.size}px ${style.vouchers.align}` : 'no logo'}${style.vouchers.wm ? ' + watermark' : ''}`);
+  goPrint({ ok: 'Printed document layout saved' });
+}
+
+const goPaper = (msg: { err?: string; ok?: string }): never => redirect('/settings?' + (msg.err ? 'err=' + encodeURIComponent(msg.err) : 'ok=' + encodeURIComponent(msg.ok!)) + '#paper');
+
+async function savePaperStyle__run(fd: FormData) {
+  const user = await requireUser('settings.manage');
+  let raw: Record<string, unknown> = {};
+  try { raw = JSON.parse(String(fd.get('paper') || '{}')); } catch { goPaper({ err: 'Could not read the settings, please try again' }); }
+  const paper = { files: cleanPaper(raw.files, 'files'), vouchers: cleanPaper(raw.vouchers, 'vouchers') };
+  await putSetting('paper_style', JSON.stringify(paper), user.username);
+  const f = paper.files, v = paper.vouchers;
+  await logActivity(user.name, 'Print layout changed', `letterhead paper ${f.on ? `on (top ${f.top} mm, left ${f.left} mm)` : 'off'} · voucher paper ${v.on ? `on (${v.slips} slips, header ${v.slipTop} mm)` : 'off'}`);
+  goPaper({ ok: 'Pre-printed paper settings saved' });
+}
+
+async function uploadPaper__run(fd: FormData) {
+  const user = await requireUser('settings.manage');
+  const kind = fd.get('kind') === 'paper_vouchers' ? 'paper_vouchers' : 'paper_files';
+  if (fd.get('remove')) {
+    await putSetting(kind, null, user.username);
+    goPaper({ ok: 'Paper picture removed' });
+  }
+  const file = fd.get('file');
+  if (!(file instanceof File) || file.size === 0) goPaper({ err: 'Choose a picture of the blank paper' });
+  const f = file as File;
+  if (f.size > 1800 * 1024) goPaper({ err: 'The picture is too big (max 1.8 MB). Use a smaller scan.' });
+  const buf = Buffer.from(await f.arrayBuffer());
+  const type = sniffImage(buf);
+  if (!type || type === 'image/x-icon') goPaper({ err: 'Use a JPG, PNG or WEBP picture' });
+  await putSetting(kind, `data:${type};base64,${buf.toString('base64')}`, user.username);
+  await logActivity(user.name, 'Print layout changed', `${kind === 'paper_files' ? 'letterhead' : 'voucher'} paper picture uploaded`);
+  goPaper({ ok: 'Paper picture saved: it shows behind the page so you can line things up' });
+}
+
+async function saveShareSettings__run(fd: FormData) {
+  const user = await requireUser('settings.manage');
+  const days = Math.round(Number(fd.get('share_days')));
+  if (!(days >= 1 && days <= 365)) redirect('/settings?err=' + encodeURIComponent('Link validity must be 1 to 365 days') + '#whatsapp');
+  await putSetting('share_days', String(days), user.username);
+  await putSetting('share_footer', String(fd.get('share_footer') || '').trim().slice(0, 300) || null, user.username);
+  redirect('/settings?ok=' + encodeURIComponent('WhatsApp settings saved') + '#whatsapp');
+}
+
+async function revokeShareLink__run(fd: FormData) {
+  const user = await requireUser('settings.manage');
+  const id = Number(fd.get('id'));
+  await exec('UPDATE share_links SET revoked_at = NOW(), revoked_by = ? WHERE id = ? AND revoked_at IS NULL', [user.username, id]);
+  redirect('/settings?ok=' + encodeURIComponent('Link switched off: it no longer opens') + '#whatsapp');
 }
 
 const USE_KINDS = ['AMENITY', 'ROAD', 'WASTAGE', 'OTHER'];
@@ -251,4 +348,19 @@ async function setCoaDelete__run(fd: FormData) {
 }
 export async function setCoaDelete(...args: Parameters<typeof setCoaDelete__run>) {
   return audited('setCoaDelete', setCoaDelete__run, args);
+}
+export async function savePrintStyle(...args: Parameters<typeof savePrintStyle__run>) {
+  return audited('savePrintStyle', savePrintStyle__run, args);
+}
+export async function saveShareSettings(...args: Parameters<typeof saveShareSettings__run>) {
+  return audited('saveShareSettings', saveShareSettings__run, args);
+}
+export async function revokeShareLink(...args: Parameters<typeof revokeShareLink__run>) {
+  return audited('revokeShareLink', revokeShareLink__run, args);
+}
+export async function savePaperStyle(...args: Parameters<typeof savePaperStyle__run>) {
+  return audited('savePaperStyle', savePaperStyle__run, args);
+}
+export async function uploadPaper(...args: Parameters<typeof uploadPaper__run>) {
+  return audited('uploadPaper', uploadPaper__run, args);
 }

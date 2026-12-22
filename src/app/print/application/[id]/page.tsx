@@ -1,7 +1,7 @@
 import { inWords, money } from '@/lib/format';
 import { one } from '@/lib/db';
 import PrintBar from '../../PrintBar';
-import { Letterhead, PhotoBox, bookingForPrint, customerPhoto } from '../../data';
+import { DocSheet, Letterhead, PhotoBox, bookingForPrint, customerPhoto } from '../../data';
 
 export default async function Application({ params }: { params: Promise<{ id: string }> }) {
   const id = Number((await params).id);
@@ -13,8 +13,8 @@ export default async function Application({ params }: { params: Promise<{ id: st
   );
   return (
     <>
-      <PrintBar back={{ href: `/bookings/${id}`, label: 'Booking' }} />
-      <div className="max-w-[800px] mx-auto bg-white p-10 my-6 print:my-0 print:p-0 text-[13px] flex flex-col gap-4">
+      <PrintBar share={{ kind: 'application', id }} back={{ href: `/bookings/${id}`, label: 'Booking' }} />
+      <DocSheet group="files" className="p-10 my-6 print:my-0 print:p-0 text-[13px] flex flex-col gap-4">
         <Letterhead b={b} title="Application & Registration Form" />
         <div className="flex gap-4">
           <div className="grow whitespace-pre-line leading-relaxed">{b.application_text}</div>
@@ -45,7 +45,7 @@ export default async function Application({ params }: { params: Promise<{ id: st
           <div>{b.status === 'APPROVED' ? <><b>We are pleased to inform you, application is approved.</b><div className="text-xs">Approved by {b.approved_by_name}</div></> : <span className="muted">Application under review</span>}</div>
           <div className="text-right"><b>Congratulations</b><div dir="rtl" lang="ur" style={{ fontFamily: "'Noto Nastaliq Urdu', serif" }}>آپ کے بھروسے کا شکریہ</div></div>
         </div>
-      </div>
+      </DocSheet>
     </>
   );
 }

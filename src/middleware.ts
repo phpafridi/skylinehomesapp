@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { jwtVerify } from 'jose';
 
-const PUBLIC = ['/login', '/first-run', '/brand'];
+const PUBLIC = ['/login', '/first-run', '/brand', '/s']; // /s/… = documents sent on WhatsApp (private link, checked by the page)
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;

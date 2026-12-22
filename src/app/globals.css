@@ -51,7 +51,16 @@
   .no-print { display: none !important; }
   body { background: #fff; }
   @page { size: A4; margin: 12mm; }
+  /* the faint page picture repeats on every printed page */
+  [data-doc] > .doc-wm { position: fixed !important; }
+  /* pre-printed paper: the page margins come from @page, the paper picture is never printed */
+  .paper-sheet { width: auto !important; min-height: 0 !important; padding: 0 !important; margin: 0 !important; box-shadow: none !important; background: none !important; }
+  .paper-slips { margin: 0 !important; box-shadow: none !important; background: none !important; }
 }
+/* the text of a document stays above its faint page picture */
+[data-doc] > :not(.doc-wm) { position: relative; z-index: 1; }
+/* a shared document shows only the customer's copy */
+[data-share] [data-pdf-skip] { display: none !important; }
 
 /* Full screen: hide the sidebar (toggle in the sidebar header, or the Menu button) */
 html[data-nav='hidden'] #app-nav { display: none; }

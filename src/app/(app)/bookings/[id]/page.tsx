@@ -100,6 +100,8 @@ export default async function BookingPage({ params, searchParams }: { params: Pr
         <Link href={`/print/membership/${id}`} target="_blank" className="btn btn-sm">Membership</Link>
         <Link href={`/print/oath/${id}`} target="_blank" className="btn btn-sm">Oath</Link>
         <Link href={`/print/plan/${id}`} target="_blank" className="btn btn-sm">Payment plan</Link>
+        <Link href={`/print/statement/${id}`} target="_blank" className="btn btn-sm">Statement</Link>
+        <Link href={`/print/statement/${id}?wa=1`} target="_blank" className="btn btn-sm text-[#128C4A]" title="Send the account statement (or any document) to the customer on WhatsApp">WhatsApp</Link>
         {b.status === 'APPROVED' && (can(user, 'files.transfer') || can(user, 'bookings.price')) && <Link href={`/bookings/${id}/plan`} className="btn btn-sm">Change plan</Link>}
         {b.status === 'APPROVED' && can(user, 'files.transfer') && <Link href={`/bookings/${id}/transfer`} className="btn btn-sm">Transfer file</Link>}
         {b.status === 'APPROVED' && can(user, 'files.cancel') && <Link href={`/bookings/${id}/cancel`} className="btn btn-sm btn-danger">Cancel file</Link>}
@@ -305,6 +307,7 @@ export default async function BookingPage({ params, searchParams }: { params: Pr
                     {isRev && <div><span className="badge b-amber">Reversal</span></div>}</td><td>{fdate(p.date)}</td><td>{p.on_account}{p.adj_description && <div className="text-xs muted">{p.adj_description}</div>}</td><td>{PAYMENT_MODES[p.mode]}{p.from_voucher ? <div><span className="badge b-blue">From Accounts</span></div> : null}</td>
                   <td className={`num ${Number(p.amount) < 0 ? 'text-[#B42318]' : ''}`}>{money(p.amount)}</td><td>{p.voucher_id ? <Link href={`/print/voucher/${p.voucher_id}`} target="_blank" className="link">{p.RefNo}</Link> : isRev || reversedBy ? <span className="muted">—</span> : vu ? <Link href={postLink('payment', p.id)} className="link">Post entry</Link> : <span className="badge b-amber">Not posted</span>}{p.voucher_id && p.A_T === 'Forward' && <div className="text-xs muted">awaiting authentication</div>}{p.voucher_id && p.A_T === 'Trashed' && <div className="text-xs muted">in Deleted Logs</div>}</td><td>{p.received_by_name}</td>
                   <td className="whitespace-nowrap text-right">
+                    {Number(p.amount) > 0 && !reversedBy && <Link href={`/print/receipt/${p.id}?wa=1`} target="_blank" className="btn btn-sm text-[#128C4A] mr-1.5" title="Send this receipt on WhatsApp">WhatsApp</Link>}
                     {Number(p.amount) > 0 && <Link href={`/print/receipt/${p.id}`} target="_blank" className="btn btn-sm">Print</Link>}
                     {canRev && (
                       <details className="relative inline-block ml-1.5">

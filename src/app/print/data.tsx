@@ -1,5 +1,7 @@
 import 'server-only';
-import { PrintLogo } from '@/components/BrandMark';
+import { LogoBeside, LogoLine, Watermark } from '@/components/DocBrand';
+import { getPrintBrand } from '@/lib/printstyle';
+import { slipHeight, type DocGroup } from '@/lib/printstyle-shared';
 import { notFound } from 'next/navigation';
 import { one, q } from '@/lib/db';
 import type { InstRow } from '@/lib/society';
@@ -43,12 +45,97 @@ export function PhotoBox({ src, className = 'w-28 h-32' }: { src: string | null;
 
 export const installmentsOf = (id: number) => q<InstRow>('SELECT * FROM installments WHERE booking_id = ? ORDER BY seq', [id]);
 
-export function Letterhead({ b, title }: { b: Pick<BP, 'project' | 'address_p' | 'phone_p'>; title: string }) {
+/** Logo on its own line, as set in Settings → Printed documents. */
+export async function DocLogo({ group }: { group: DocGroup }) {
+  const b = await getPrintBrand();
+  return <LogoLine s={b.styles[group]} src={b.src[group]} />;
+}
+/** Logo next to the society name (when that position is chosen). */
+export async function DocLogoBeside({ group }: { group: DocGroup }) {
+  const b = await getPrintBrand();
+  return <LogoBeside s={b.styles[group]} src={b.src[group]} />;
+}
+/** Faint picture behind the page (when turned on). */
+export async function DocWatermark({ group }: { group: DocGroup }) {
+  const b = await getPrintBrand();
+  return <Watermark s={b.styles[group]} src={b.src[group]} />;
+}
+
+/** Is this group printed on pre-printed paper (letterhead / voucher slips)? */
+export async function paperOf(group: DocGroup) {
+  const b = await getPrintBrand();
+  return { p: b.paper[group], bg: b.paperSrc[group] };
+}
+
+const paperBg = (src: string | null, show: boolean) =>
+  src && show ? { backgroundImage: `url(${src})`, backgroundSize: '210mm 297mm', backgroundRepeat: 'no-repeat' } : {};
+
+/**
+ * The white page of a document. Normal: our own design (logo, watermark). On pre-printed letterhead:
+ * exactly A4 with the chosen empty space around it, so only the text and tables land on the paper's blank area.
+ */
+export async function DocSheet({ group, className = '', children }: { group: DocGroup; className?: string; children: React.ReactNode }) {
+  const { p, bg } = await paperOf(group);
+  if (!p.on) {
+    return (
+      <div data-doc className={`max-w-[800px] mx-auto bg-white relative ${className}`}>
+        <DocWatermark group={group} />
+        {children}
+      </div>
+    );
+  }
+  const cls = className.split(/\s+/).filter((c) => !/^(print:)?(p|px|py|pt|pb|my|mt|mb)-/.test(c)).join(' ');
   return (
-    <div className="text-center border-b-2 border-[#101828] pb-3 mb-4">
-      <div className="flex justify-center mb-1"><PrintLogo height={56} /></div>
-      <div className="text-2xl font-extrabold uppercase tracking-wide">{b.project}</div>
-      {(b.address_p || b.phone_p) && <div className="text-xs">{[b.address_p, b.phone_p].filter(Boolean).join(' · ')}</div>}
+    <>
+      {/* the paper's own margins on every printed page; set the printer to 100 % size, no headers/footers */}
+      <style>{`@media print{@page{size:A4;margin:${p.top}mm ${p.right}mm ${p.bottom}mm ${p.left}mm}}`}</style>
+      <div data-doc data-paper="page" data-pdf-bg={p.pdfBg && bg ? bg : undefined} className={`paper-sheet mx-auto bg-white relative my-6 print:my-0 shadow-sm ${cls}`}
+        style={{ width: '210mm', minHeight: '297mm', padding: `${p.top}mm ${p.right}mm ${p.bottom}mm ${p.left}mm`, boxSizing: 'border-box', ...paperBg(bg, p.bg) }}>
+        {children}
+      </div>
+    </>
+  );
+}
+
+/**
+ * A4 sheet cut into slips (like the voucher paper with 3 printed headers). Each item goes into its own slip,
+ * below the slip's printed header. Items marked `skip` are left out of PDFs (only the customer's copy is sent).
+ */
+export async function PaperSlips({ group, items }: { group: DocGroup; items: { key: string; node: React.ReactNode; skip?: boolean }[] }) {
+  const { p, bg } = await paperOf(group);
+  const h = slipHeight(p);
+  return (
+    <>
+      <style>{'@media print{@page{size:A4;margin:0}}'}</style>
+      <div data-doc data-paper="slips" data-pdf-bg={p.pdfBg && bg ? bg : undefined} className="paper-slips mx-auto bg-white relative my-6 print:my-0 shadow-sm text-[12px]"
+        style={{ width: '210mm', height: '296.5mm', paddingTop: `${p.top}mm`, boxSizing: 'border-box', overflow: 'hidden', ...paperBg(bg, p.bg) }}>
+        {items.slice(0, p.slips).map((it) => (
+          <div key={it.key} data-pdf-skip={it.skip ? '' : undefined} className="paper-slip"
+            style={{ height: `${h}mm`, padding: `${p.slipTop}mm ${p.right}mm ${p.bottom}mm ${p.left}mm`, boxSizing: 'border-box', overflow: 'hidden' }}>
+            {it.node}
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+export async function Letterhead({ b, title }: { b: Pick<BP, 'project' | 'address_p' | 'phone_p'>; title: string }) {
+  const { p } = await paperOf('files');
+  if (p.on) {
+    // the paper already carries the name and logo: only the title, if wanted
+    return p.title ? <div className="text-center mb-3"><div className="inline-block px-4 py-1 border-2 border-[#101828] font-bold text-sm uppercase tracking-wider">{title}</div></div> : null;
+  }
+  return (
+    <div className="text-center border-b-2 border-[#101828] pb-3 mb-4 relative">
+      <DocLogo group="files" />
+      <div className="flex items-center justify-center gap-3">
+        <DocLogoBeside group="files" />
+        <div>
+          <div className="text-2xl font-extrabold uppercase tracking-wide">{b.project}</div>
+          {(b.address_p || b.phone_p) && <div className="text-xs">{[b.address_p, b.phone_p].filter(Boolean).join(' · ')}</div>}
+        </div>
+      </div>
       <div className="inline-block mt-2 px-4 py-1 bg-[#101828] text-white font-bold text-sm uppercase tracking-wider">{title}</div>
     </div>
   );

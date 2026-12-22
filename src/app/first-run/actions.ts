@@ -4,10 +4,14 @@ import bcrypt from 'bcryptjs';
 import { redirect } from 'next/navigation';
 import { exec, one } from '@/lib/db';
 import { createSession } from '@/lib/auth';
+import { clientIp, ipBlockedMessage, ipFailure } from '@/lib/security';
 
 async function createFirstAdmin__run(_: unknown, fd: FormData): Promise<{ error: string }> {
+  const ip = await clientIp();
+  const blocked = await ipBlockedMessage(ip, 'LOGIN');
+  if (blocked) return { error: blocked };
   const c = await one<{ c: number }>('SELECT COUNT(*) AS c FROM users');
-  if (c && Number(c.c) > 0) return { error: 'An admin already exists. Please sign in.' };
+  if (c && Number(c.c) > 0) { await ipFailure(ip, '(first-run)'); return { error: 'An admin already exists. Please sign in.' }; }
   const name = String(fd.get('name') || '').trim();
   const username = String(fd.get('username') || '').trim().toLowerCase();
   const password = String(fd.get('password') || '');

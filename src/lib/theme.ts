@@ -71,7 +71,7 @@ export function sniffImage(buf: Buffer): string | null {
   return null;
 }
 
-export async function getImage(kind: 'logo' | 'icon'): Promise<{ type: string; data: Buffer } | null> {
+export async function getImage(kind: 'logo' | 'icon' | 'print_logo_files' | 'print_logo_vouchers' | 'paper_files' | 'paper_vouchers'): Promise<{ type: string; data: Buffer } | null> {
   const r = await one<{ v: string | null }>('SELECT v FROM app_settings WHERE k = ?', [kind]).catch(() => null);
   const m = r?.v ? /^data:(image\/[a-z.+-]+);base64,(.+)$/.exec(r.v) : null;
   return m ? { type: m[1], data: Buffer.from(m[2], 'base64') } : null;

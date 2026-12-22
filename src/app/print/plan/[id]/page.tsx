@@ -1,6 +1,6 @@
 import { addMonths, dmy, fdate, money } from '@/lib/format';
 import PrintBar from '../../PrintBar';
-import { Letterhead, bookingForPrint, installmentsOf } from '../../data';
+import { DocSheet, Letterhead, bookingForPrint, installmentsOf } from '../../data';
 
 export default async function Plan({ params }: { params: Promise<{ id: string }> }) {
   const id = Number((await params).id);
@@ -10,8 +10,8 @@ export default async function Plan({ params }: { params: Promise<{ id: string }>
   const Cell = ({ l, v }: { l: string; v: React.ReactNode }) => <div className="flex gap-2"><span className="font-semibold">{l}</span><span className="border-b border-[#101828] grow px-1">{v}</span></div>;
   return (
     <>
-      <PrintBar back={{ href: `/bookings/${id}`, label: 'Booking' }} />
-      <div className="max-w-[800px] mx-auto bg-white p-10 my-6 print:my-0 print:p-0 text-[13px] flex flex-col gap-4">
+      <PrintBar share={{ kind: 'plan', id }} back={{ href: `/bookings/${id}`, label: 'Booking' }} />
+      <DocSheet group="files" className="p-10 my-6 print:my-0 print:p-0 text-[13px] flex flex-col gap-4">
         <Letterhead b={b} title="Payment Plan" />
         <div className="grid grid-cols-3 gap-x-6 gap-y-2.5">
           <Cell l="Plot Type:" v={b.type === 'COMMERCIAL' ? 'Commercial' : 'Residential'} /><Cell l="Plot Size:" v={b.cat} /><Cell l="Plot No:" v={`${b.plot_no} · ${b.block}`} />
@@ -43,7 +43,7 @@ export default async function Plan({ params }: { params: Promise<{ id: string }>
           <div className="border-t border-[#101828] w-48 text-center pt-1">Customer Signature</div>
           <div className="border-t border-[#101828] w-48 text-center pt-1">{b.project} Representative</div>
         </div>
-      </div>
+      </DocSheet>
     </>
   );
 }

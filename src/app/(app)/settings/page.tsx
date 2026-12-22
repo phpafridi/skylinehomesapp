@@ -3,7 +3,15 @@ import { requireUser } from '@/lib/auth';
 import { q } from '@/lib/db';
 import { currentProject } from '@/lib/project';
 import { Msg, PageHeader } from '@/components/ui';
-import { addBlock, removeBrandImage, saveBlockCodes, saveCategories, saveFeatures, saveProject, saveTheme, setCoaDelete, uploadBrandImage } from './actions';
+import { addBlock, removeBrandImage, revokeShareLink, saveBlockCodes, savePaperStyle, uploadPaper, saveCategories, saveFeatures, savePrintStyle, saveProject, saveShareSettings, saveTheme, setCoaDelete, uploadBrandImage } from './actions';
+import PrintStyleForm from './PrintStyleForm';
+import PaperForm from './PaperForm';
+import TotalPlots from './TotalPlots';
+import PhotoInput from '@/components/PhotoInput';
+import { getPrintBrand } from '@/lib/printstyle';
+import { GROUP_LABEL } from '@/lib/printstyle-shared';
+import { shareSettings } from '@/lib/share';
+import { fdate } from '@/lib/format';
 import LandUses, { type LandUse } from '@/components/LandUses';
 import type { AreaUnit } from '@/lib/units';
 import { blockCode, normPrefix } from '@/lib/project';
@@ -19,6 +27,19 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   const sp = await searchParams;
   const theme = await getTheme();
   const coaDelete = await flag(COA_DELETE);
+  const last = await q<{ b: number | null; r: number | null; v: number | null }>(
+    "SELECT (SELECT MAX(id) FROM bookings) AS b, (SELECT MAX(id) FROM payments WHERE amount > 0) AS r, (SELECT MAX(mas_vch_id) FROM fin_vch_mas WHERE A_T <> 'Trashed' OR A_T IS NULL) AS v");
+  const lb = last[0]?.b, lr = last[0]?.r, lv = last[0]?.v;
+  const samples = {
+    files: lb ? [{ href: `/print/application/${lb}`, label: 'application form' }, { href: `/print/statement/${lb}`, label: 'statement' }] : [],
+    vouchers: [...(lr ? [{ href: `/print/receipt/${lr}`, label: 'receipt' }] : []), ...(lv ? [{ href: `/print/voucher/${lv}`, label: 'voucher' }] : [])],
+  };
+  const [brand, share, links] = await Promise.all([
+    getPrintBrand(),
+    shareSettings(),
+    q<{ id: number; label: string | null; phone: string | null; created_by: string | null; created_at: string; expires_at: string; revoked_at: string | null; views: number; live: number }>(
+      'SELECT id, label, phone, created_by, created_at, expires_at, revoked_at, views, (revoked_at IS NULL AND expires_at > NOW()) AS live FROM share_links ORDER BY id DESC LIMIT 25').catch(() => []),
+  ]);
   const plotCount = Number((await q<{ n: number }>('SELECT COUNT(*) AS n FROM plots WHERE project_id = ?', [p.id]))[0]?.n || 0);
   const [uses, plotArea] = await Promise.all([
     q<{ name: string; kind: LandUse['kind']; area_kanal: number; area_value: number | null; area_unit: AreaUnit; notes: string | null }>('SELECT name, kind, area_kanal, area_value, area_unit, notes FROM project_land_uses WHERE project_id = ? ORDER BY id', [p.id]),
@@ -82,6 +103,83 @@ export default async function Settings({ searchParams }: { searchParams: Promise
           ))}
         </div>
       </section>
+      <section id="print" className="card-pad flex flex-col gap-4">
+        <div><h2>Printed documents</h2><p className="text-sm muted">Logo size and position, and a faint picture behind the page, for forms, letters, receipts and vouchers. The same look is used for PDFs sent on WhatsApp.</p></div>
+        <PrintStyleForm action={savePrintStyle} initial={brand.styles} src={brand.src} project={p.name} address={[p.address, p.phone].filter(Boolean).join(' · ') || 'Office address · phone'} />
+        <div className="grid md:grid-cols-2 gap-4 pt-4 border-t border-[#E4E7EC]">
+          {(['files', 'vouchers'] as const).map((g) => {
+            const kind = g === 'files' ? 'print_logo_files' : 'print_logo_vouchers';
+            return (
+              <div key={g} className="rounded-xl border border-[#E4E7EC] p-4 flex flex-col gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-20 h-14 rounded-lg bg-[#F6F7F9] border border-[#EAECF0] grid place-items-center overflow-hidden">
+                    {brand.src[g]
+                      // eslint-disable-next-line @next/next/no-img-element
+                      ? <img src={brand.src[g]!} alt="" className="max-h-12 max-w-[72px] object-contain" />
+                      : <span className="text-xs muted">None</span>}
+                  </div>
+                  <div className="text-sm">
+                    <b>Picture for {GROUP_LABEL[g].toLowerCase()}</b>
+                    <div className="text-xs muted">{brand.own[g] ? 'Own picture in use.' : 'Uses the main logo (Theme).'} Upload a different one if these documents need it, e.g. a letterhead logo or a stamp. PNG/JPG/WEBP up to 700 KB.</div>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-2 items-center">
+                  <form action={uploadBrandImage} className="flex gap-2 items-center grow">
+                    <input type="hidden" name="kind" value={kind} />
+                    <input type="file" name="file" accept="image/png,image/jpeg,image/webp" required className="text-xs grow min-w-0" aria-label={`Picture for ${GROUP_LABEL[g]}`} />
+                    <button className="btn btn-sm btn-primary">Upload</button>
+                  </form>
+                  {brand.own[g] && <form action={removeBrandImage}><input type="hidden" name="kind" value={kind} /><button className="btn btn-sm">Use main logo</button></form>}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      <section id="paper" className="card-pad flex flex-col gap-4">
+        <div><h2>Pre-printed paper</h2><p className="text-sm muted">Already have printed letterheads or voucher books? Print only the text and tables onto them, in the blank space. Adjust in millimetres until it lines up.</p></div>
+        <PaperForm action={savePaperStyle} initial={brand.paper} bg={brand.paperSrc} samples={samples} />
+        <div className="grid md:grid-cols-2 gap-4 pt-4 border-t border-[#E4E7EC]">
+          {(['files', 'vouchers'] as const).map((g) => (
+            <form key={g} action={uploadPaper} className="rounded-xl border border-[#E4E7EC] p-4 flex flex-col gap-3">
+              <input type="hidden" name="kind" value={g === 'files' ? 'paper_files' : 'paper_vouchers'} />
+              <PhotoInput current={brand.paperSrc[g]} name="file" removeName="remove" maxPx={1500} wide label={g === 'files' ? 'Picture of the blank letterhead' : 'Picture of the blank voucher sheet'}
+                hint="A scan, or a straight photo from above cropped to the paper edges. Only used on screen and in PDFs, never printed." />
+              <button className="btn btn-sm btn-primary self-start">Save picture</button>
+            </form>
+          ))}
+        </div>
+      </section>
+
+      <section id="whatsapp" className="card-pad flex flex-col gap-4">
+        <div><h2>WhatsApp sharing</h2><p className="text-sm muted">Every receipt, voucher, statement and form has a <b>WhatsApp</b> button. It sends the customer a private link to the document (they can view and download the PDF), or the PDF file itself. Who may send: tick “Send documents to customers on WhatsApp” in Users &amp; roles.</p></div>
+        <form action={saveShareSettings} className="grid md:grid-cols-[160px_minmax(0,1fr)_auto] gap-3 items-end">
+          <label className="label">Links work for (days)<input name="share_days" type="number" min={1} max={365} className="input" defaultValue={share.days} /></label>
+          <label className="label">Last line of every message<input name="share_footer" className="input" maxLength={300} defaultValue={share.footer} placeholder="e.g. Skyline Homes office: 091-1234567" /></label>
+          <button className="btn btn-primary">Save</button>
+        </form>
+        <div className="overflow-x-auto">
+          <table className="tbl min-w-[720px]">
+            <thead><tr><th>Sent</th><th>Document</th><th>To</th><th>By</th><th className="num">Opened</th><th>Until</th><th></th></tr></thead>
+            <tbody>
+              {links.map((l) => (
+                <tr key={l.id} className={Number(l.live) ? '' : 'opacity-60'}>
+                  <td className="whitespace-nowrap">{fdate(l.created_at)}</td>
+                  <td>{l.label}</td>
+                  <td>{l.phone ? '+' + l.phone : '—'}</td>
+                  <td>{l.created_by}</td>
+                  <td className="num">{l.views}×</td>
+                  <td className="whitespace-nowrap">{l.revoked_at ? 'Switched off' : Number(l.live) ? fdate(l.expires_at) : 'Expired'}</td>
+                  <td>{Number(l.live) ? <form action={revokeShareLink}><input type="hidden" name="id" value={l.id} /><button className="btn btn-sm btn-danger">Switch off</button></form> : null}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {links.length === 0 && <p className="text-sm muted py-3">No documents sent yet.</p>}
+        </div>
+      </section>
+
       <form action={saveProject} className="card-pad flex flex-col gap-4">
         <h2>Project details</h2>
         <div className="grid md:grid-cols-3 gap-3">
@@ -91,7 +189,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
           <label className="label">Office address<input name="address" className="input" defaultValue={p.address || ''} /></label>
           <label className="label">Office phone<input name="phone" className="input" defaultValue={p.phone || ''} /></label>
           <div className="grid grid-cols-3 gap-2">
-            <div className="label">Plots<span className="input flex items-center bg-[#F6F7F9]">{plotCount}</span><span className="text-xs font-normal muted">Change the number per category in <a href="#categories" className="link">Plot categories</a>. Land is in <a href="#land" className="link">Land profile</a>.</span></div>
+            <TotalPlots current={plotCount} cats={cats.map((c) => ({ id: c.id, name: c.name, plots: Number(c.plots) }))} blocks={blocks.map((b) => ({ id: b.id, label: `${b.phase} · ${b.name}` }))} />
             <label className="label">Possession %<input name="possession_pct" className="input" defaultValue={Number(p.possession_pct)} /></label>
           </div>
         </div>

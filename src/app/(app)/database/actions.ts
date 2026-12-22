@@ -36,7 +36,7 @@ async function saveBackup(tag: string) {
 
 async function resetDatabase__run(fd: FormData) {
   const user = await superAdmin();
-  if (process.env.DISABLE_DB_RESET === '1') go({ err: 'Reset is switched off on this server (DISABLE_DB_RESET=1 in .env)' });
+  if ((process.env.DISABLE_DB_RESET === '1' || (process.env.NODE_ENV === 'production' && process.env.ALLOW_DB_RESET !== '1'))) go({ err: 'Reset is switched off on this server. It is off on live servers unless ALLOW_DB_RESET=1 is in .env.' });
   if (String(fd.get('confirm') || '').trim() !== 'RESET ALL DATA') go({ err: 'Type RESET ALL DATA exactly to confirm', f: 'confirm' });
   const me = await one<{ password_hash: string }>('SELECT password_hash FROM users WHERE id = ?', [user.id]);
   if (!me || !(await bcrypt.compare(String(fd.get('password') || ''), me.password_hash))) go({ err: 'Your password is not correct', f: 'password' });

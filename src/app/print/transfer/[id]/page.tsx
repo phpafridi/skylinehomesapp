@@ -2,7 +2,7 @@ import { notFound } from 'next/navigation';
 import { one } from '@/lib/db';
 import { dmy, inWords, money } from '@/lib/format';
 import PrintBar from '../../PrintBar';
-import { Letterhead } from '../../data';
+import { DocSheet, Letterhead } from '../../data';
 
 export default async function TransferLetter({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ new?: string }> }) {
   const id = Number((await params).id);
@@ -20,8 +20,8 @@ export default async function TransferLetter({ params, searchParams }: { params:
   const Row = ({ l, v }: { l: string; v: React.ReactNode }) => <div className="flex gap-2"><span className="font-semibold w-44 shrink-0">{l}</span><span className="border-b border-[#101828] grow px-1">{v}</span></div>;
   return (
     <>
-      <PrintBar back={{ href: `/bookings/${t.booking_id}`, label: 'Booking' }} note={sp.new ? 'Transfer saved' : undefined} />
-      <div className="max-w-[800px] mx-auto bg-white p-10 my-6 print:my-0 print:p-0 text-[13px] flex flex-col gap-4">
+      <PrintBar share={{ kind: 'transfer', id }} back={{ href: `/bookings/${t.booking_id}`, label: 'Booking' }} note={sp.new ? 'Transfer saved' : undefined} />
+      <DocSheet group="files" className="p-10 my-6 print:my-0 print:p-0 text-[13px] flex flex-col gap-4">
         <Letterhead b={t} title="Transfer Letter" />
         <div className="flex justify-between"><span>Registration #: <b>{t.reg_no}</b></span><span>Date: <b>{dmy(t.date)}</b></span></div>
         <p className="leading-relaxed">This is to certify that the file of Plot No. <b>{t.plot_no}</b>, {t.block}, Phase {t.phase} ({t.cat}, {t.type === 'COMMERCIAL' ? 'Commercial' : 'Residential'}) has been transferred from <b>{t.s_name}</b> to <b>{t.b_name}</b> with the consent of both parties. All rights and liabilities of the file, including the remaining payment schedule, now rest with the new owner.</p>
@@ -41,7 +41,7 @@ export default async function TransferLetter({ params, searchParams }: { params:
           <div className="border-t border-[#101828] pt-1">Buyer signature &amp; thumb</div>
           <div className="border-t border-[#101828] pt-1">For {t.project}<div className="text-xs">{t.done_by_name}</div></div>
         </div>
-      </div>
+      </DocSheet>
     </>
   );
 }

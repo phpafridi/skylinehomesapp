@@ -25,6 +25,7 @@ export const PERMISSIONS: { key: string; label: string; group: string }[] = [
   { key: 'payments.receive', label: 'Receive payments & print receipts', group: 'Payments' },
   { key: 'payments.view', label: 'View collections', group: 'Payments' },
   { key: 'payments.reverse', label: 'Reverse wrong receipts', group: 'Payments' },
+  { key: 'docs.share', label: 'Send documents to customers on WhatsApp', group: 'Payments' },
   { key: 'files.transfer', label: 'Transfer files', group: 'Files' },
   { key: 'files.cancel', label: 'Cancel files', group: 'Files' },
   { key: 'refunds.pay', label: 'Pay refunds', group: 'Files' },
@@ -94,6 +95,10 @@ export async function verifyToken(token: string | undefined): Promise<{ uid: num
 export const getUser = cache(async (): Promise<SessionUser | null> => {
   const tok = await verifyToken((await cookies()).get(COOKIE)?.value);
   if (!tok) return null;
+  // an IP blocked from the whole app by the Super Admin cannot use a session either
+  const { clientIp, ipRule } = await import('./security');
+  const rule = await ipRule(await clientIp());
+  if (rule?.action === 'BLOCK' && rule.scope === 'ALL') return null;
   const uid = tok.uid;
   const row = await one<{ id: number; name: string; username: string; role_id: number; role_name: string; permissions: string; active: number; allow_perms: string | null; deny_perms: string | null; session_ver: number }>(
     `SELECT u.id, u.name, u.username, u.role_id, u.active, u.allow_perms, u.deny_perms, u.session_ver, r.name AS role_name, r.permissions
