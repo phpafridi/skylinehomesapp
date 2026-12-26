@@ -7,21 +7,24 @@ import { fdate, money, todayIso } from '@/lib/format';
 import { kanalMarlaText, type Measures } from '@/lib/units';
 import { Empty, PageHeader } from '@/components/ui';
 import ExportButtons from '@/components/ExportButtons';
+import Recovery from './Recovery';
 
-const R = [['overdue', 'Overdue installments'], ['balances', 'Customer balances'], ['inventory', 'Plot inventory'], ['sales', 'Plot sales'], ['commission', 'Commission'], ['refunds', 'Cancellations & refunds'], ['transfers', 'Transfers'], ['possession', 'Possession']] as const;
+const R = [['recovery', 'Recovery & overdue'], ['overdue', 'Overdue installments'], ['balances', 'Customer balances'], ['inventory', 'Plot inventory'], ['sales', 'Plot sales'], ['commission', 'Commission'], ['refunds', 'Cancellations & refunds'], ['transfers', 'Transfers'], ['possession', 'Possession']] as const;
 
-export default async function SocietyReports({ searchParams }: { searchParams: Promise<{ r?: string; asof?: string; from?: string; to?: string; block?: string; type?: string }> }) {
+export default async function SocietyReports({ searchParams }: { searchParams: Promise<{ r?: string; asof?: string; from?: string; to?: string; block?: string; type?: string; q?: string; show?: string; sort?: string; file?: string }> }) {
   const user = await requireUser('reports.view');
   const project = await currentProject();
   const pid = project?.id ?? 0;
   const sp = await searchParams;
-  const r = R.some(([k]) => k === sp.r) ? sp.r! : 'overdue';
+  const r = R.some(([k]) => k === sp.r) ? sp.r! : 'recovery';
   const asof = sp.asof || todayIso();
   const to = sp.to || todayIso();
   const from = sp.from || to.slice(0, 5) + '01-01';
 
   let body: React.ReactNode = null;
-  if (r === 'overdue') {
+  if (r === 'recovery') {
+    body = <Recovery pid={pid} p={{ asof, block: sp.block, q: sp.q, show: sp.show, sort: sp.sort, file: sp.file }} />;
+  } else if (r === 'overdue') {
     const rows = await q<{ booking_id: number; name: string; phone1: string | null; reg_no: string; plot_no: string; block: string; n: number; amt: number; oldest: string }>(
       `SELECT b.id AS booking_id, cu.name, cu.phone1, b.reg_no, p.plot_no, bl.name AS block, COUNT(*) AS n, SUM(i.amount - i.paid_amount) AS amt, MIN(i.due_date) AS oldest
          FROM installments i JOIN bookings b ON b.id = i.booking_id JOIN customers cu ON cu.id = b.customer_id JOIN plots p ON p.id = b.plot_id JOIN blocks bl ON bl.id = p.block_id

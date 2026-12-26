@@ -5,7 +5,7 @@ import { redirect } from 'next/navigation';
 import { z } from 'zod';
 import { can, requireUser } from '@/lib/auth';
 import { exec, one, tx } from '@/lib/db';
-import { buildPlan } from '@/lib/plan';
+import { buildPlan, customPlan, planSummary } from '@/lib/plan';
 import { approveBooking, insertPlan, receivePayment, rejectBooking } from '@/lib/society';
 import { currentProject, nextRegNo } from '@/lib/project';
 import { readEntry } from '@/lib/entries';
@@ -57,6 +57,13 @@ const Booking = z.object({
   plotPrice: z.coerce.number().min(0).optional().nullable(), // changed price (needs "Change plot price" permission)
   devCharges: z.coerce.number().min(0).optional().nullable(),
   reservationId: z.coerce.number().int().optional().nullable(),
+  planMode: z.enum(['auto', 'custom']).default('auto'),
+  customRows: z.array(z.object({
+    kind: z.enum(['DOWN_PAYMENT', 'INSTALLMENT', 'HALF_YEARLY', 'POSSESSION']),
+    description: z.string().trim().max(100).default(''),
+    dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Each payment needs a due date'),
+    amount: z.coerce.number().min(0),
+  })).max(360).optional(),
 });
 
 const fmtCnic = (s: string) => {
@@ -114,11 +121,18 @@ async function createBooking__run(_: unknown, fd: FormData): Promise<{ error: st
         if (!f || f.project_id !== project.id) throw new Error('Feature not found');
         featurePct = Number(f.charge_pct);
       }
-      const plan = buildPlan({
+      const auto = buildPlan({
         plotPrice: price, featurePct, discount: d.discount, developmentCharges: dev,
         startDate: start, months: d.months, downPayment: d.downPayment, halfYearly: d.halfYearly, possessionFee: d.possessionFee, installmentOverride: d.installmentOverride || null,
       });
-      if (plan.error) throw new Error(plan.error);
+      // custom plan: the payments as typed, checked against the same total price
+      const isCustom = d.planMode === 'custom';
+      const cp = isCustom ? customPlan(d.customRows || [], auto.total) : null;
+      if (cp?.error) throw new Error(cp.error);
+      if (!isCustom && auto.error) throw new Error(auto.error);
+      const plan = cp ? { ...auto, rows: cp.rows, error: null } : auto;
+      const sum = planSummary(plan.rows);
+      const startDate = isCustom ? sum.start || start : start;
 
       const cnic = fmtCnic(d.customer.cnic);
       const cu = d.customer;
@@ -135,13 +149,13 @@ async function createBooking__run(_: unknown, fd: FormData): Promise<{ error: st
       if (photo) await savePhoto(customerId, photo, c);
       if (cnicPic) await savePhoto(customerId, cnicPic, c, 'CNIC');
       const regNo = await nextRegNo(c, project, plot.block_id);
-      const installment = plan.rows.find((r) => r.kind === 'INSTALLMENT')?.amount ?? 0;
+      const installment = sum.installment;
       const { insertId } = await exec(
         `INSERT INTO bookings (reg_no, project_id, plot_id, customer_id, plot_price, feature_charge, discount, development_charges, total_price, registration_fee,
            duration_months, start_date, down_payment, installment_amount, half_yearly_amount, possession_fee, notes, created_by_name, company_id, company_pct, executive_id, executive_pct)
          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         [regNo, project.id, plot.id, customerId, price, plan.featureCharge, d.discount, dev, plan.total, d.registrationFee,
-          d.months, start, d.downPayment, installment, d.halfYearly, d.possessionFee, d.notes || null, user.name,
+          sum.months, startDate, sum.downPayment, installment, sum.halfYearly, sum.possessionFee, d.notes || null, user.name,
           d.companyId || null, d.companyId ? d.companyPct : 0, d.executiveId || null, d.executiveId ? d.executivePct : 0],
         c,
       );
@@ -150,7 +164,7 @@ async function createBooking__run(_: unknown, fd: FormData): Promise<{ error: st
       if (res) await exec("UPDATE plot_reservations SET status = 'BOOKED', booking_id = ?, closed_at = NOW(), closed_by_name = ? WHERE id = ?", [insertId, user.name, res.id], c);
       const changed = Math.abs(price - listPrice) > 0.009 || Math.abs(dev - listDev) > 0.009;
       if (changed) await exec('INSERT INTO activity_log (user_name, action, message) VALUES (?,?,?)', [user.name, 'Price changed', `${regNo} · plot price Rs ${listPrice.toLocaleString('en-US')} → ${price.toLocaleString('en-US')}${Math.abs(dev - listDev) > 0.009 ? `, development Rs ${listDev.toLocaleString('en-US')} → ${dev.toLocaleString('en-US')}` : ''}`], c);
-      await exec('INSERT INTO activity_log (user_name, action, message) VALUES (?,?,?)', [user.name, 'Booking created', `${regNo} · ${cu.name}`], c);
+      await exec('INSERT INTO activity_log (user_name, action, message) VALUES (?,?,?)', [user.name, 'Booking created', `${regNo} · ${cu.name}${isCustom ? ` · custom plan (${plan.rows.length} payments)` : ''}`], c);
       return { id: insertId, regNo };
     });
   } catch (e) {

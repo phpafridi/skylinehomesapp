@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
-import { buildPlan } from '@/lib/plan';
+import { buildPlan, customPlan } from '@/lib/plan';
+import CustomPlanEditor, { fromEdit, type EditRow } from '@/components/CustomPlanEditor';
 import { dmy, money } from '@/lib/format';
 
 export default function PlanForm({ toPlan, start, months: m0, possession, transfer }: { toPlan: number; start: string; months: number; possession: number; transfer: boolean }) {
@@ -11,11 +12,30 @@ export default function PlanForm({ toPlan, start, months: m0, possession, transf
   const [poss, setPoss] = useState(String(possession));
   const [inst, setInst] = useState('');
   const num = (v: string) => parseFloat(v.replace(/,/g, '')) || 0;
+  const [mode, setMode] = useState<'auto' | 'custom'>('auto');
+  const [custom, setCustom] = useState<EditRow[]>([]);
   const plan = buildPlan({ plotPrice: toPlan, featurePct: 0, discount: 0, developmentCharges: 0, startDate, months: parseInt(months) || 0,
     downPayment: num(advance), halfYearly: num(half), possessionFee: num(poss), installmentOverride: num(inst) || null });
+  const cplan = customPlan(fromEdit(custom), toPlan);
+  const tab = (m: 'auto' | 'custom', l: string) => <button type="button" role="tab" aria-selected={mode === m} className={`px-3 py-1.5 rounded-lg text-sm font-semibold ${mode === m ? 'bg-white shadow-sm' : 'muted'}`} onClick={() => setMode(m)}>{l}</button>;
   return (
     <>
-      <h2>New plan for {money(toPlan)}</h2>
+      <div className="flex flex-wrap justify-between items-center gap-3">
+        <h2>New plan for {money(toPlan)}</h2>
+        <div className="flex gap-1 rounded-xl bg-[#F2F4F7] p-1" role="tablist" aria-label="Plan type">{tab('auto', 'Automatic')}{tab('custom', 'Custom')}</div>
+      </div>
+      <input type="hidden" name="plan_mode" value={mode} />
+      {mode === 'custom' && <input type="hidden" name="custom_rows" value={JSON.stringify(fromEdit(custom))} />}
+      {mode === 'custom' ? (
+        <>
+          <p className="text-sm muted -mt-1">Type each payment yourself. Together they must cover the {money(toPlan)} still to pay.</p>
+          <CustomPlanEditor rows={custom} setRows={setCustom} total={toPlan} start={startDate} autoRows={plan.error ? null : plan.rows} firstLabel="Advance" />
+          <label className="label">Reason <span className="font-normal muted">(optional)</span><input name="reason" className="input" placeholder={transfer ? 'e.g. new owner asked for 24 months' : ''} /></label>
+          {cplan.error && custom.length > 0 && <div className="alert-err">{cplan.error}</div>}
+          <button className="btn btn-primary h-12" disabled={!!cplan.error}>{transfer ? 'Save new plan & print transfer letter' : 'Save new plan'}</button>
+        </>
+      ) : (
+      <>
       <div className="grid sm:grid-cols-3 gap-3">
         <label className="label">Start date<input type="date" name="start_date" className="input" value={startDate} onChange={(e) => setStart(e.target.value)} required /></label>
         <label className="label">Advance now <span className="font-normal muted">(optional)</span><input name="advance" className="input" inputMode="decimal" value={advance} onChange={(e) => setAdvance(e.target.value)} /></label>
@@ -36,6 +56,8 @@ export default function PlanForm({ toPlan, start, months: m0, possession, transf
         </div>
       )}
       <button className="btn btn-primary h-12" disabled={!!plan.error}>{transfer ? 'Save new plan & print transfer letter' : 'Save new plan'}</button>
+      </>
+      )}
     </>
   );
 }

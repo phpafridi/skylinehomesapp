@@ -2,7 +2,8 @@
 import PhotoInput from '@/components/PhotoInput';
 import ErrorFocus from '@/components/ErrorFocus';
 import { useActionState, useMemo, useState } from 'react';
-import { amountUnit, buildPlan, roundTo } from '@/lib/plan';
+import { amountUnit, buildPlan, customPlan, planSummary, priceOf, roundTo } from '@/lib/plan';
+import CustomPlanEditor, { fromEdit, type EditRow } from '@/components/CustomPlanEditor';
 import { fdate, money, todayIso } from '@/lib/format';
 import { createBooking } from '../actions';
 import { CnicCount } from '@/components/CnicInput';
@@ -35,6 +36,8 @@ export default function BookingForm({ plots, features, agents, canDiscount, poss
   const [poss, setPoss] = useState('');
   const [instOverride, setInstOverride] = useState('');
   const [notes, setNotes] = useState('');
+  const [mode, setMode] = useState<'auto' | 'custom'>('auto');
+  const [custom, setCustom] = useState<EditRow[]>([]);
   const companies = agents.filter((a) => a.type === 'COMPANY');
   const execs = agents.filter((a) => a.type === 'EXECUTIVE');
   const [companyId, setCompanyId] = useState(0);
@@ -67,7 +70,14 @@ export default function BookingForm({ plots, features, agents, canDiscount, poss
     ? buildPlan({ plotPrice: base, featurePct: pct, discount: num(discount), developmentCharges: devc, startDate: start, months: parseInt(months) || 0, downPayment: dpAmount, halfYearly: num(half), possessionFee: possAmount, installmentOverride: num(instOverride) || null })
     : null;
 
+  // custom plan: checked against the same total price
+  const priceTotal = plot ? priceOf({ plotPrice: base, featurePct: pct, discount: num(discount), developmentCharges: devc }).total : 0;
+  const cplan = mode === 'custom' && plot ? customPlan(fromEdit(custom), priceTotal) : null;
+  const csum = cplan && !cplan.error ? planSummary(cplan.rows) : null;
+  const planError = mode === 'custom' ? (plot ? cplan?.error ?? null : null) : plan?.error ?? null;
+
   const payload = JSON.stringify({
+    planMode: mode, customRows: mode === 'custom' ? fromEdit(custom) : undefined,
     customer: c, plotId, featureId, discount: num(discount), registrationFee: num(regFee), startDate: start, months: parseInt(months) || 0,
     downPayment: dpAmount, halfYearly: num(half), possessionFee: possAmount, installmentOverride: num(instOverride) || null, notes,
     plotPrice: priceChanged ? base : null, devCharges: priceChanged ? devc : null, reservationId: reservation?.id ?? null,
@@ -144,46 +154,61 @@ export default function BookingForm({ plots, features, agents, canDiscount, poss
         </section>
 
         <section className="card-pad flex flex-col gap-4">
-          <h2>3 · Payment plan</h2>
+          <div className="flex flex-wrap justify-between items-center gap-3">
+            <h2>3 · Payment plan</h2>
+            <div className="flex gap-1 rounded-xl bg-[#F2F4F7] p-1" role="tablist" aria-label="Plan type">
+              <button type="button" role="tab" aria-selected={mode === 'auto'} className={`px-3 py-1.5 rounded-lg text-sm font-semibold ${mode === 'auto' ? 'bg-white shadow-sm' : 'muted'}`} onClick={() => setMode('auto')}>Automatic</button>
+              <button type="button" role="tab" aria-selected={mode === 'custom'} className={`px-3 py-1.5 rounded-lg text-sm font-semibold ${mode === 'custom' ? 'bg-white shadow-sm' : 'muted'}`} onClick={() => { setMode('custom'); }}>Custom</button>
+            </div>
+          </div>
+          {mode === 'custom' ? (
+            <>
+              <p className="text-sm muted -mt-2">Type each payment yourself: any amounts, any dates (e.g. 3 big payments, or monthly with a bigger one at Eid). They must add up to the total price.</p>
+              {plot ? <CustomPlanEditor rows={custom} setRows={setCustom} total={priceTotal} start={start} autoRows={plan && !plan.error ? plan.rows : null} /> : <div className="alert-err">Choose the plot first.</div>}
+            </>
+          ) : (
+            <>
           <div className="flex flex-wrap gap-6">
-            <div className="flex flex-col gap-2">
-              <span className="text-[13px] font-semibold text-[#344054]">Installments (months)</span>
-              <div className="flex gap-2 flex-wrap items-center">
-                {['12', '18', '24', '36'].map((x) => <button type="button" key={x} className={pill(months === x)} onClick={() => setMonths(x)}>{x}</button>)}
-                <input className="input-sm w-20" value={months} onChange={(e) => setMonths(e.target.value.replace(/\D/g, ''))} aria-label="Custom months" />
+                <div className="flex flex-col gap-2">
+                  <span className="text-[13px] font-semibold text-[#344054]">Installments (months)</span>
+                  <div className="flex gap-2 flex-wrap items-center">
+                    {['12', '18', '24', '36'].map((x) => <button type="button" key={x} className={pill(months === x)} onClick={() => setMonths(x)}>{x}</button>)}
+                    <input className="input-sm w-20" value={months} onChange={(e) => setMonths(e.target.value.replace(/\D/g, ''))} aria-label="Custom months" />
+                  </div>
+                </div>
+                <div className="flex flex-col gap-2">
+                  <span className="text-[13px] font-semibold text-[#344054]">Down payment</span>
+                  <div className="flex gap-2 flex-wrap items-center">
+                    {[25, 35, 45].map((x) => <button type="button" key={x} className={pill(dpPct === x)} onClick={() => setDpPct(x)}>{x}%</button>)}
+                    <input className="input-sm w-32" value={dpPct !== null ? String(dpAmount) : dp} onChange={(e) => { setDpPct(null); setDp(e.target.value); }} aria-label="Down payment amount" inputMode="numeric" />
+                  </div>
+                  {plot && <span className="text-xs muted">= {dpShare}% of {money(totalPre)}{dpPct !== null && unit > 1 ? ` (rounded to the nearest ${unit.toLocaleString('en-US')})` : ''}</span>}
+                </div>
               </div>
-            </div>
-            <div className="flex flex-col gap-2">
-              <span className="text-[13px] font-semibold text-[#344054]">Down payment</span>
-              <div className="flex gap-2 flex-wrap items-center">
-                {[25, 35, 45].map((x) => <button type="button" key={x} className={pill(dpPct === x)} onClick={() => setDpPct(x)}>{x}%</button>)}
-                <input className="input-sm w-32" value={dpPct !== null ? String(dpAmount) : dp} onChange={(e) => { setDpPct(null); setDp(e.target.value); }} aria-label="Down payment amount" inputMode="numeric" />
+              <div className="grid sm:grid-cols-4 gap-3">
+                <label className="label">Start date<input type="date" className="input" value={start} onChange={(e) => setStart(e.target.value)} /></label>
+                <label className="label">Half-yearly payment<input className="input" value={half} onChange={(e) => setHalf(e.target.value)} inputMode="numeric" /></label>
+                <label className="label">Possession fee<input className="input" value={possTouched ? poss : String(possAmount)} onChange={(e) => { setPossTouched(true); setPoss(e.target.value); }} inputMode="numeric" />{plot && <span className="text-xs font-normal muted">= {possShare}% of total{possTouched ? '' : ` (project rate ${possessionPct}%)`}</span>}</label>
+                <label className="label">Fixed monthly <span className="font-normal muted">(optional)</span><input className="input" value={instOverride} onChange={(e) => setInstOverride(e.target.value)} inputMode="numeric" placeholder="auto" /></label>
               </div>
-              {plot && <span className="text-xs muted">= {dpShare}% of {money(totalPre)}{dpPct !== null && unit > 1 ? ` (rounded to the nearest ${unit.toLocaleString('en-US')})` : ''}</span>}
-            </div>
-          </div>
-          <div className="grid sm:grid-cols-4 gap-3">
-            <label className="label">Start date<input type="date" className="input" value={start} onChange={(e) => setStart(e.target.value)} /></label>
-            <label className="label">Half-yearly payment<input className="input" value={half} onChange={(e) => setHalf(e.target.value)} inputMode="numeric" /></label>
-            <label className="label">Possession fee<input className="input" value={possTouched ? poss : String(possAmount)} onChange={(e) => { setPossTouched(true); setPoss(e.target.value); }} inputMode="numeric" />{plot && <span className="text-xs font-normal muted">= {possShare}% of total{possTouched ? '' : ` (project rate ${possessionPct}%)`}</span>}</label>
-            <label className="label">Fixed monthly <span className="font-normal muted">(optional)</span><input className="input" value={instOverride} onChange={(e) => setInstOverride(e.target.value)} inputMode="numeric" placeholder="auto" /></label>
-          </div>
-          {plan?.error && <div className="alert-err">{plan.error}</div>}
-          {plan && !plan.error && (
-            <div className="border border-[#E4E7EC] rounded-xl overflow-x-auto max-h-[420px]">
-              <table className="tbl min-w-[520px]">
-                <thead className="sticky top-0"><tr><th>#</th><th>Month</th><th>Description</th><th className="num">Amount</th><th className="num">Balance</th></tr></thead>
-                <tbody>
-                  {(() => {
-                    let bal = plan.total;
-                    return plan.rows.map((r) => {
-                      bal -= r.amount;
-                      return <tr key={r.seq}><td className="muted">{r.seq}</td><td>{fdate(r.dueDate)}</td><td>{r.description}</td><td className="num">{money(r.amount, { rs: false })}</td><td className="num muted">{money(Math.max(0, bal), { rs: false })}</td></tr>;
-                    });
-                  })()}
-                </tbody>
-              </table>
-            </div>
+              {plan?.error && <div className="alert-err">{plan.error}</div>}
+              {plan && !plan.error && (
+                <div className="border border-[#E4E7EC] rounded-xl overflow-x-auto max-h-[420px]">
+                  <table className="tbl min-w-[520px]">
+                    <thead className="sticky top-0"><tr><th>#</th><th>Month</th><th>Description</th><th className="num">Amount</th><th className="num">Balance</th></tr></thead>
+                    <tbody>
+                      {(() => {
+                        let bal = plan.total;
+                        return plan.rows.map((r) => {
+                          bal -= r.amount;
+                          return <tr key={r.seq}><td className="muted">{r.seq}</td><td>{fdate(r.dueDate)}</td><td>{r.description}</td><td className="num">{money(r.amount, { rs: false })}</td><td className="num muted">{money(Math.max(0, bal), { rs: false })}</td></tr>;
+                        });
+                      })()}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </>
           )}
         </section>
         <section className="card-pad flex flex-col gap-4">
@@ -236,10 +261,21 @@ export default function BookingForm({ plots, features, agents, canDiscount, poss
           <div className="flex justify-between text-lg font-bold border-t border-[#E4E7EC] pt-2.5"><span>Total</span><span>{money(plan?.total ?? 0)}</span></div>
           {plot && <div className="flex justify-between muted"><span>Per Marla</span><span>{money((plan?.total ?? 0) / Number(plot.size_marla || 1))}</span></div>}
           <div className="mt-2 rounded-xl bg-[#F6F7F9] p-3 flex flex-col gap-1.5">
-            <div className="flex justify-between"><span>Down payment</span><b>{money(dpAmount)}</b></div>
-            <div className="flex justify-between"><span>{months || 0} installments of</span><b>{money(plan?.installment ?? 0)}</b></div>
-            {num(half) > 0 && <div className="flex justify-between"><span>Half-yearly</span><b>{money(half)}</b></div>}
-            <div className="flex justify-between"><span>Possession</span><b>{money(possAmount)}</b></div>
+            {mode === 'custom' ? (
+              <>
+                <div className="flex justify-between"><span>Custom plan</span><b>{custom.length} payment{custom.length === 1 ? '' : 's'}</b></div>
+                {csum && csum.downPayment > 0 && <div className="flex justify-between"><span>Down payment</span><b>{money(csum.downPayment)}</b></div>}
+                {csum && <div className="flex justify-between"><span>Last payment</span><b>{cplan!.rows.length ? fdate(cplan!.rows[cplan!.rows.length - 1].dueDate) : '—'}</b></div>}
+                {cplan?.error && plot && <div className="text-xs text-[#B42318] font-semibold">{Math.abs(cplan.diff) > 0.5 && custom.length ? (cplan.diff > 0 ? `Short by ${money(cplan.diff)}` : `Over by ${money(-cplan.diff)}`) : 'Plan not complete'}</div>}
+              </>
+            ) : (
+              <>
+                <div className="flex justify-between"><span>Down payment</span><b>{money(dpAmount)}</b></div>
+                <div className="flex justify-between"><span>{months || 0} installments of</span><b>{money(plan?.installment ?? 0)}</b></div>
+                {num(half) > 0 && <div className="flex justify-between"><span>Half-yearly</span><b>{money(half)}</b></div>}
+                <div className="flex justify-between"><span>Possession</span><b>{money(possAmount)}</b></div>
+              </>
+            )}
           </div>
           <div className="flex justify-between items-center pt-2">
             <span className="muted">Registration fee<br /><span className="text-xs">Non-refundable, not in plot price</span></span>
@@ -247,7 +283,8 @@ export default function BookingForm({ plots, features, agents, canDiscount, poss
           </div>
           <label className="label mt-2">Notes<input className="input" maxLength={500} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Shown on the booking page; you can edit it later" /></label>
         </section>
-        <button className="btn btn-primary h-12 text-[15px]" disabled={pending || !plot || !!plan?.error}>{pending ? 'Saving…' : 'Save & send for approval'}</button>
+        {mode === 'custom' && planError && plot && <p className="text-xs text-[#B42318] text-center -mb-2">{planError}</p>}
+        <button className="btn btn-primary h-12 text-[15px]" disabled={pending || !plot || !!planError}>{pending ? 'Saving…' : 'Save & send for approval'}</button>
         <p className="text-[13px] muted text-center">{reservation && <>Booking for <b>{reservation.name}</b> (reservation). </>}Registration # will be <b>{plot ? regPreviews[plot.block_id] : '—'}</b>. The plot is held as Booked until a manager approves.</p>
       </aside>
     </form>

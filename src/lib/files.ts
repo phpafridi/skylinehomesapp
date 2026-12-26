@@ -327,15 +327,19 @@ export async function replanInfo(bookingId: number) {
   return { rows, keep, toPlan, possession, unpaidMonthly, instDone: keep.filter((r) => r.kind === 'INSTALLMENT').length, halfDone: keep.filter((r) => r.kind === 'HALF_YEARLY').length };
 }
 
-export async function replanBooking(p: { bookingId: number; startDate: string; advance: number; months: number; halfYearly: number; possessionFee: number; installmentOverride: number | null; reason: string | null; user: string }) {
-  const { buildPlan } = await import('./plan');
+export async function replanBooking(p: { bookingId: number; startDate: string; advance: number; months: number; halfYearly: number; possessionFee: number; installmentOverride: number | null; reason: string | null; user: string;
+  custom?: import('./plan').CustomRow[] | null }) {
+  const { buildPlan, customPlan } = await import('./plan');
   return tx(async (c) => {
     const b = await one<{ status: string; reg_no: string }>('SELECT status, reg_no FROM bookings WHERE id = ? FOR UPDATE', [p.bookingId], c);
     if (!b || b.status !== 'APPROVED') throw new Error('Only approved files can get a new plan');
     const info = await replanInfo(p.bookingId);
     if (info.toPlan <= 0.009) throw new Error('Nothing is left to pay on this file, so there is nothing to plan');
-    const plan = buildPlan({ plotPrice: info.toPlan, featurePct: 0, discount: 0, developmentCharges: 0, startDate: p.startDate, months: p.months,
-      downPayment: p.advance, halfYearly: p.halfYearly, possessionFee: p.possessionFee, installmentOverride: p.installmentOverride });
+    // custom: the payments typed in, which must cover exactly what is left
+    const plan = p.custom
+      ? customPlan(p.custom, info.toPlan)
+      : buildPlan({ plotPrice: info.toPlan, featurePct: 0, discount: 0, developmentCharges: 0, startDate: p.startDate, months: p.months,
+        downPayment: p.advance, halfYearly: p.halfYearly, possessionFee: p.possessionFee, installmentOverride: p.installmentOverride });
     if (plan.error) throw new Error(plan.error);
     // Part-paid rows are closed at what was paid; rows with nothing paid are replaced by the new plan
     for (const r of info.rows) {
@@ -350,10 +354,14 @@ export async function replanBooking(p: { bookingId: number; startDate: string; a
     let inst = info.instDone, half = info.halfDone;
     for (const r of plan.rows) {
       const kind = r.kind === 'DOWN_PAYMENT' ? 'INSTALLMENT' : r.kind; // the original down payment row stays the only DOWN_PAYMENT
-      const description = r.kind === 'DOWN_PAYMENT' ? 'Advance (new plan)' : r.kind === 'INSTALLMENT' ? `Installment # ${++inst}` : r.kind === 'HALF_YEARLY' ? `Half-yearly # ${++half}` : r.description;
+      const typed = p.custom && !/^(Down Payment|Installment # \d+|Half-yearly # \d+|Possession Fee)$/.test(r.description); // keep descriptions typed in a custom plan
+      const description = typed ? r.description
+        : r.kind === 'DOWN_PAYMENT' ? 'Advance (new plan)' : r.kind === 'INSTALLMENT' ? `Installment # ${++inst}` : r.kind === 'HALF_YEARLY' ? `Half-yearly # ${++half}` : r.description;
+      if (typed && r.kind === 'INSTALLMENT') ++inst;
+      if (typed && r.kind === 'HALF_YEARLY') ++half;
       await exec('INSERT INTO installments (booking_id, seq, kind, description, due_date, amount, paid_amount) VALUES (?,?,?,?,?,?,0)', [p.bookingId, seq++, kind, description, r.dueDate, r.amount], c);
     }
-    await log(c, p.user, 'Plan changed', `${b.reg_no} · Rs ${info.toPlan.toLocaleString('en-US')} over ${p.months} months from ${p.startDate}${p.reason ? ' · ' + p.reason : ''}`);
+    await log(c, p.user, 'Plan changed', `${b.reg_no} · Rs ${info.toPlan.toLocaleString('en-US')} ${p.custom ? `custom plan, ${plan.rows.length} payments` : `over ${p.months} months`} from ${p.custom ? plan.rows[0]?.dueDate : p.startDate}${p.reason ? ' · ' + p.reason : ''}`);
     return { rows: plan.rows.length, toPlan: info.toPlan };
   });
 }

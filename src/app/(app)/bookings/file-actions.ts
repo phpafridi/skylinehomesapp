@@ -3,6 +3,7 @@ import { audited } from '@/lib/audit';
 import { redirect } from 'next/navigation';
 import { requireUser } from '@/lib/auth';
 import { cancelFile, payRefund, replanBooking, reversePayment, setPossession, transferFile } from '@/lib/files';
+import type { CustomRow } from '@/lib/plan';
 import { can } from '@/lib/auth';
 import { money, n, toIso } from '@/lib/format';
 import { exec, one } from '@/lib/db';
@@ -112,10 +113,21 @@ async function replanAction__run(fd: FormData) {
   const transfer = Number(fd.get('transfer') || 0);
   const back = `/bookings/${id}/plan${transfer ? `?transfer=${transfer}` : ''}`;
   if (!canPlan(user)) go(back, { err: 'Your role cannot change the plan' });
-  const startDate = toIso(String(fd.get('start_date') || ''));
+  let custom: CustomRow[] | null = null;
+  if (fd.get('plan_mode') === 'custom') {
+    try {
+      const raw = JSON.parse(String(fd.get('custom_rows') || '[]'));
+      if (!Array.isArray(raw) || raw.length > 360) throw new Error();
+      custom = raw.map((r) => ({ kind: (['DOWN_PAYMENT', 'INSTALLMENT', 'HALF_YEARLY', 'POSSESSION'].includes(r?.kind) ? r.kind : 'INSTALLMENT') as CustomRow['kind'],
+        description: String(r?.description || '').slice(0, 100), dueDate: String(r?.dueDate || ''), amount: Number(r?.amount) || 0 }));
+    } catch {
+      go(back, { err: 'Could not read the custom plan, please try again' });
+    }
+  }
+  const startDate = custom ? (custom.map((r) => r.dueDate).filter(Boolean).sort()[0] || toIso(String(fd.get('start_date') || ''))) : toIso(String(fd.get('start_date') || ''));
   if (!startDate) go(back + (back.includes('?') ? '&' : '?') + 'f=start_date', { err: 'Enter a valid start date' });
   try {
-    await replanBooking({
+    await replanBooking({ custom,
       bookingId: id, startDate: startDate!, advance: n(fd.get('advance')), months: Math.floor(n(fd.get('months'))), halfYearly: n(fd.get('half_yearly')),
       possessionFee: n(fd.get('possession_fee')), installmentOverride: n(fd.get('installment')) || null, reason: s(fd, 'reason'), user: user.username,
     });
